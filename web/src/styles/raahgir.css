@@ -1,0 +1,224 @@
+/*
+ * Bridges the app's components to the Raahgir theme pack
+ * (public/raahgir-theme/theme.css, loaded from index.html).
+ * The theme owns the atmosphere: wasli paper with Sanganeri buti, the
+ * Pichwai hero, bel rules, jaali bands, category pigments, route medallions
+ * and the Ajrakh footer. This file only fits the app's layout to those
+ * pieces; heritage.css gives the components their final look.
+ */
+
+body.rg-theme {
+  background-color: var(--rg-bg, var(--background));
+}
+
+.shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.content {
+  flex: 1;
+  width: 100%;
+}
+
+/* ---- Header: transparent cream so the texture shows through ------------------------- */
+
+.topbar {
+  background: rgba(246, 236, 214, 0.94);
+  border-bottom-color: var(--rg-border, var(--border-subtle));
+}
+
+.wordmark {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  color: var(--text-primary);
+}
+
+.wordmark__hindi {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+/* ---- Hero: the theme's Pichwai pond, inside the page column ----------------------------- */
+
+.page-intro--hero {
+  align-items: flex-start;
+  border: 1px solid var(--rg-border, var(--border-subtle));
+  border-radius: var(--radius-xl);
+}
+
+.page-intro--hero.rg-hero {
+  padding: var(--space-7) var(--space-6) 230px;
+}
+
+.page-intro--hero.rg-hero--compact {
+  padding-bottom: 160px;
+}
+
+.page-intro--hero .page-intro__text {
+  max-width: 640px;
+}
+
+.page-intro--hero .page-intro__actions {
+  align-self: flex-start;
+}
+
+/* A garland under the title on plain pages needs room below it. */
+.page-intro .rg-section-title {
+  margin-bottom: var(--space-3);
+}
+
+/* ---- Panels and cards ---------------------------------------------------------------- */
+
+.panel.rg-card,
+.panel.rg-band {
+  border-radius: var(--rg-radius, var(--radius-lg));
+}
+
+/* Component rules load after the theme, so restate the band colour; the theme's jaali image stays. */
+.panel.rg-band,
+.lane--side.rg-band {
+  background-color: var(--rg-surface-warm);
+}
+.panel.rg-band--lavender,
+.lane--side.rg-band--lavender {
+  background-color: #e8e7f2;
+}
+
+.panel.rg-band {
+  padding: var(--space-5);
+}
+
+.rg-band .segmented {
+  max-width: 520px;
+}
+
+/* Cards lift on hover in the theme; form panels and plan blocks are not clickable, so they stay put. */
+.panel.rg-card:hover,
+.member-editor.rg-card:hover,
+.block.rg-card:hover,
+.fit.rg-card:hover,
+.loading-panel.rg-card:hover {
+  transform: none;
+  box-shadow: var(--rg-shadow);
+}
+
+.panel__heading .rg-section-title {
+  margin-bottom: var(--space-2);
+}
+
+.member-editor.rg-card {
+  border-left-width: 4px;
+}
+
+/* ---- Trip: category stripe on each place ------------------------------------------------ */
+
+.place-choice__text {
+  padding-left: var(--space-3);
+  border-left: 3px solid var(--rg-cat, var(--border-strong));
+}
+
+.place-choice {
+  border-bottom-color: rgba(216, 201, 184, 0.6);
+}
+
+/* ---- Taste: photo frames ---------------------------------------------------------------- */
+
+.choice-card.rg-card {
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-4) var(--space-5);
+}
+
+.choice-card .rg-photo {
+  aspect-ratio: 5 / 2;
+  margin-bottom: var(--space-2);
+}
+
+.choice-card .rg-chip {
+  align-self: flex-start;
+}
+
+/* ---- Plan ------------------------------------------------------------------------------ */
+
+.fit.rg-card {
+  padding: var(--space-4);
+}
+
+.robustness.rg-band {
+  padding: var(--space-3) var(--space-4);
+  color: var(--text-primary);
+}
+
+.timeline.rg-route {
+  padding-left: 34px;
+}
+
+/* The route line replaces the per-leg dotted line; travel notes sit on the route. */
+.timeline__travel {
+  margin-left: 0;
+  padding: var(--space-2) 0;
+  border-left: 0;
+}
+
+.timeline__entry::before {
+  top: calc(var(--space-2) + 4px) !important;
+}
+
+.block.rg-card {
+  border-left-width: 4px;
+}
+
+.block__category {
+  align-self: flex-start;
+}
+
+.block--rest.rg-card {
+  background: #e8f0e3;
+}
+
+.lane--side.rg-band {
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+}
+
+/* ---- Loading and footer ------------------------------------------------------------------- */
+
+.loading-panel.rg-empty {
+  display: block;
+  padding-top: 170px;
+  background-color: var(--surface);
+}
+
+.loading-panel strong {
+  display: block;
+  margin-bottom: var(--space-1);
+  color: var(--text-primary);
+}
+
+.rg-footer {
+  margin-top: var(--space-7);
+}
+
+.footer__text {
+  position: relative;
+  max-width: var(--content-width);
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-5);
+  font-size: var(--text-meta);
+  color: var(--text-secondary);
+}
+
+@media (max-width: 720px) {
+  .page-intro--hero.rg-hero {
+    padding: var(--space-5) var(--space-4) 170px;
+  }
+  .page-intro--hero.rg-hero--compact {
+    padding-bottom: 130px;
+  }
+  .timeline.rg-route {
+    padding-left: 28px;
+  }
+}
