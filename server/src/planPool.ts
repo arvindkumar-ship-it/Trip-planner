@@ -1,0 +1,75 @@
+import { Worker } from 'node:worker_threads';
+import type { Depth, Plan, TripRequest } from '@raahgir/engine';
+import { HttpError } from './http';
+import type { PlanJob } from './planWorker';
+
+interface Pending {
+  job: PlanJob;
+  resolve: (plan: Plan) => void;
+  reject: (error: Error) => void;
+}
+
+type WorkerReply = { id: number; plan: Plan } | { id: number; error: string };
+
+/**
+ * A fixed set of worker threads with a bounded queue. Planning takes seconds
+ * of CPU, so requests beyond the queue are refused quickly (503) instead of
+ * piling up behind each other.
+ */
+export class PlanPool {
+  private readonly idle: Worker[] = [];
+  private readonly queue: Pending[] = [];
+  private readonly running = new Map<number, Pending>();
+  private nextId = 1;
+
+  constructor(
+    size: number,
+    private readonly maxQueue: number,
+  ) {
+    for (let i = 0; i < size; i++) this.idle.push(this.spawn());
+  }
+
+  plan(trip: TripRequest, depth: Depth): Promise<Plan> {
+    if (this.queue.length >= this.maxQueue) {
+      return Promise.reject(new HttpError(503, 'The planner is busy. Please try again in a minute.'));
+    }
+    return new Promise((resolve, reject) => {
+      this.queue.push({ job: { id: this.nextId++, trip, depth }, resolve, reject });
+      this.dispatch();
+    });
+  }
+
+  async close(): Promise<void> {
+    await Promise.all(this.idle.map((worker) => worker.terminate()));
+  }
+
+  private spawn(): Worker {
+    const worker = new Worker(new URL('./planWorker.ts', import.meta.url));
+    worker.on('message', (reply: WorkerReply) => {
+      const pending = this.running.get(reply.id);
+      this.running.delete(reply.id);
+      if ('plan' in reply) pending?.resolve(reply.plan);
+      else pending?.reject(new Error(reply.error));
+      this.idle.push(worker);
+      this.dispatch();
+    });
+    worker.on('error', (error: Error) => {
+      for (const [id, pending] of this.running) {
+        pending.reject(error);
+        this.running.delete(id);
+      }
+      this.idle.push(this.spawn());
+      this.dispatch();
+    });
+    return worker;
+  }
+
+  private dispatch(): void {
+    while (this.idle.length > 0 && this.queue.length > 0) {
+      const worker = this.idle.pop()!;
+      const pending = this.queue.shift()!;
+      this.running.set(pending.job.id, pending);
+      worker.postMessage(pending.job);
+    }
+  }
+}
