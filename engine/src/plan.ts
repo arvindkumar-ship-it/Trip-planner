@@ -1,0 +1,68 @@
+import type { Category, Depth } from './model';
+import type { DayRobustness } from './robustness';
+import type { SearchStats } from './search';
+
+/** The planner's answer, shaped for display. Clock times are "HH:MM". */
+
+export interface PlanSplit {
+  memberIds: string[];
+  activity: string;
+  placeId?: string;
+  why: string;
+}
+
+export interface PlanVisit {
+  kind: 'visit';
+  placeId: string;
+  name: string;
+  area: string;
+  category: Category;
+  start: string;
+  end: string;
+  travelMinutes: number;
+  temperatureC: number;
+  crowdPercent: number;
+  ticketInr: number;
+  reasons: string[];
+  /** Experience score per member for this slot, roughly 0..10. */
+  scores: Record<string, number>;
+  split?: PlanSplit;
+}
+
+export interface PlanRest {
+  kind: 'rest';
+  start: string;
+  end: string;
+  travelMinutes: number;
+  reasons: string[];
+}
+
+export interface PlanDay {
+  date: string;
+  weekday: string;
+  items: Array<PlanVisit | PlanRest>;
+  leaveAt: string;
+  returnAt: string;
+  travelMinutes: number;
+  ticketsInrPerPerson: number;
+  robustness: Omit<DayRobustness, 'returnP50' | 'returnP90'> & { returnP50: string; returnP90: string };
+}
+
+export interface MemberSummary {
+  memberId: string;
+  name: string;
+  /** Average experience across the trip, 0..100. */
+  fit: number;
+  lowestEnergyPercent: number;
+  highlights: string[];
+}
+
+export interface Plan {
+  cityId: string;
+  startDate: string;
+  depth: Depth;
+  days: PlanDay[];
+  members: MemberSummary[];
+  mustSeeMissing: string[];
+  search: SearchStats & { simulations: number };
+}
