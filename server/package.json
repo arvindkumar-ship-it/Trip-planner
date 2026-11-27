@@ -1,0 +1,15 @@
+{
+  "name": "@raahgir/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "start": "tsx src/main.ts",
+    "test": "tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@raahgir/catalog": "0.1.0",
+    "@raahgir/engine": "0.1.0"
+  }
+}
