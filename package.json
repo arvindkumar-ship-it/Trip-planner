@@ -1,0 +1,28 @@
+{
+  "name": "raahgir",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Raahgir: the family trip planner that plans every hour around every person, as a SaaS.",
+  "type": "module",
+  "workspaces": [
+    "engine",
+    "catalog",
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace server & npm run dev --workspace web",
+    "build": "npm run build --workspace web",
+    "start": "npm run start --workspace server",
+    "test": "npm test --workspace engine && npm test --workspace server",
+    "typecheck": "tsc -p engine && tsc -p catalog && tsc -p server && tsc -p web"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}
