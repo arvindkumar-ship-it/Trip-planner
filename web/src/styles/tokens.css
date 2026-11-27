@@ -1,0 +1,192 @@
+/*
+ * Design tokens: the palette of a Rajasthani painted folio.
+ *
+ * Surfaces are wasli, the layered handmade paper miniatures are painted on.
+ * Colour comes from the mineral pigments of the Mewar and Bundi ateliers:
+ * hirmichi (red ochre), sindoor, peori (Indian yellow), shell gold, lapis,
+ * malachite, lotus pink, and the indigo and madder of Ajrakh. Every colour
+ * still carries meaning: one pigment per traveller, indigo for a split,
+ * malachite for rest, peori for a warning, lapis for information.
+ * Text always sits on paper in lamp-black ink for contrast.
+ */
+
+@font-face {
+  font-family: 'Cardo';
+  src: url('/fonts/Cardo-Regular.woff') format('woff');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Cardo';
+  src: url('/fonts/Cardo-Italic.woff') format('woff');
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Cardo';
+  src: url('/fonts/Cardo-Bold.woff') format('woff');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Crimson Text';
+  src: url('/fonts/CrimsonText-Regular.woff') format('woff');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Crimson Text';
+  src: url('/fonts/CrimsonText-Italic.woff') format('woff');
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Crimson Text';
+  src: url('/fonts/CrimsonText-SemiBold.woff') format('woff');
+  font-weight: 500 650;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Crimson Text';
+  src: url('/fonts/CrimsonText-Bold.woff') format('woff');
+  font-weight: 651 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* Pigments */
+  --ink: #2a1d15;
+  --hirmichi: #9b2f1f;
+  --hirmichi-deep: #7e2416;
+  --sindoor: #c8432a;
+  --peori: #d9a12b;
+  --gold: #c39436;
+  --gold-light: #e6c36f;
+  --gold-deep: #86611d;
+  --lapis: #24407a;
+  --indigo: #1c2650;
+  --malachite: #2e6a4f;
+  --lotus: #c7566b;
+  --turquoise: #1f6f6f;
+  --madder: #8e2a20;
+
+  /* Paper */
+  --background: #f4e9d2;
+  --surface: #fcf6e9;
+  --surface-secondary: #f0e3c8;
+  --surface-muted: #e9d9b9;
+  --text-primary: #2a1d15;
+  --text-secondary: #5c4636;
+  --text-muted: #6f5848;
+  --border-subtle: #dcc6a0;
+  --border-strong: #b99766;
+
+  /* Accent: hirmichi. Cream text on it is 7:1; focus is lapis. */
+  --accent-primary: #9b2f1f;
+  --accent-hover: #7e2416;
+  --accent-soft: #f3d9cc;
+  --accent-ink: #8a2a1b;
+  --focus-ring: #24407a;
+
+  /* Tints of the pigments, for fills behind dark text */
+  --blush: #f4d9dd;
+  --dusty-rose: #e9bcc4;
+  --lavender: #e1e2f0;
+  --powder-blue: #dde4f1;
+  --sage: #dcebdf;
+  --peach: #f3dccb;
+  --butter: #f7e6be;
+  --mauve: #e4d3dc;
+  --coral: #f3d2c8;
+
+  /* Semantic states */
+  --success: #2e6a4f;
+  --success-soft: var(--sage);
+  --warning: #7a5410;
+  --warning-soft: var(--butter);
+  --error: #8a2a1b;
+  --error-soft: var(--coral);
+  --info: #24407a;
+  --info-soft: var(--powder-blue);
+  --split: #2b3170;
+  --split-soft: var(--lavender);
+
+  /* Traveller identity: one pigment each, assigned in order */
+  --member-1: #dde4f1;
+  --member-2: #dcebdf;
+  --member-3: #f7e6be;
+  --member-4: #f4d9dd;
+  --member-5: #d6ebe8;
+  --member-6: #f3dccb;
+  --member-ink-1: #24407a;
+  --member-ink-2: #2e6a4f;
+  --member-ink-3: #7a5410;
+  --member-ink-4: #8e2f45;
+  --member-ink-5: #1f6f6f;
+  --member-ink-6: #8a3a1f;
+
+  /* Typography: Cardo for the calligrapher's titles, Crimson Text for reading */
+  --font-display: 'Cardo', 'Crimson Text', Georgia, 'Times New Roman', serif;
+  --font-sans: 'Crimson Text', 'Cardo', Georgia, 'Nirmala UI', 'Noto Serif Devanagari', serif;
+  --font-hindi: 'Nirmala UI', 'Noto Serif Devanagari', 'Mangal', 'Kohinoor Devanagari', serif;
+  --text-title: 38px;
+  --text-section: 26px;
+  --text-card: 19px;
+  --text-body: 17px;
+  --text-label: 16px;
+  --text-meta: 15px;
+  --leading-tight: 1.2;
+  --leading-body: 1.5;
+
+  /* Spacing, 4 px base */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+
+  /* Shape: paper is cut square; only arches are curved */
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 3px;
+  --radius-xl: 4px;
+  --shadow-soft: 0 1px 0 rgba(134, 97, 29, 0.18), 0 8px 18px -14px rgba(60, 30, 10, 0.45);
+
+  /* Jadwal: the ruled frame painted round a miniature (ink, gold, ink) */
+  --jadwal: inset 0 0 0 1px var(--surface), inset 0 0 0 4px var(--surface), inset 0 0 0 5px rgba(195, 148, 54, 0.7);
+
+  /* Controls */
+  --control-height: 42px;
+  --control-height-sm: 34px;
+
+  /* Motion */
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --duration-fast: 150ms;
+  --duration: 220ms;
+
+  --content-width: 1120px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration: 0ms;
+  }
+}
+
+@media (max-width: 720px) {
+  :root {
+    --text-title: 30px;
+    --text-section: 23px;
+  }
+}
