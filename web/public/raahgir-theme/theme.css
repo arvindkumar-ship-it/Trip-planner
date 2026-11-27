@@ -1,0 +1,398 @@
+/* Raahgir theme: a Rajasthani painted folio.
+ *
+ * Every surface borrows from a living craft of Rajasthan, drawn fresh as SVG
+ * for Raahgir (no stock art, nothing to license):
+ *   wasli paper and Sanganeri buti ........ the page
+ *   hashiya (painted margin) and jadwal ... frames and bands, from Mewar and Bundi miniatures
+ *   bel (flowering creeper) ............... section rules
+ *   gota-patti ............................ gold trim under the header
+ *   leheriya and bandhani ................. Jaipur and Sikar tie-dye, for accents
+ *   Ajrakh ................................ Barmer resist print, for the footer
+ *   mandana ............................... lime-on-ochre floor art, for empty states
+ *   jaali ................................. stone lattice, for side panels
+ *   blue pottery .......................... Jaipur glaze, for numbered steps
+ *   Pichwai lotus pond .................... Nathdwara temple hangings, under the hero
+ * Asset paths assume this folder is served at /raahgir-theme/.
+ */
+
+:root {
+  --rg-bg: #f4e9d2;
+  --rg-bg-deep: #ecdcbb;
+  --rg-surface: #fcf6e9;
+  --rg-surface-warm: #f8eedb;
+  --rg-text: #2a1d15;
+  --rg-text-2: #5c4636;
+  --rg-border: #d3bb8f;
+
+  --rg-gold: #c39436;
+  --rg-gold-light: #e6c36f;
+  --rg-gold-deep: #86611d;
+  --rg-hirmichi: #9b2f1f;
+  --rg-sindoor: #c8432a;
+  --rg-peori: #d9a12b;
+  --rg-lapis: #24407a;
+  --rg-indigo: #1c2650;
+  --rg-malachite: #2e6a4f;
+  --rg-lotus: #c7566b;
+  --rg-cream: #fbf3e2;
+
+  /* kept for older class users */
+  --rg-marigold: var(--rg-peori);
+  --rg-marigold-soft: #f7e6be;
+  --rg-terracotta: var(--rg-hirmichi);
+  --rg-terracotta-soft: #f3d9cc;
+  --rg-indigo-soft: #e1e2f0;
+  --rg-peacock: #1f6f6f;
+  --rg-peacock-soft: #d6ebe8;
+
+  /* category meaning: one pigment each, everywhere */
+  --rg-cat-heritage: #f3dcd2;   /* forts, palaces, museums: hirmichi */
+  --rg-cat-nature: #dcebdf;     /* gardens, wildlife: malachite */
+  --rg-cat-spiritual: #f7e6be;  /* temples, darshan: peori */
+  --rg-cat-coast: #dde4f1;      /* lakes, viewpoints: lapis */
+  --rg-cat-food: #f4d9dd;       /* bazaars, food: lotus */
+  --rg-cat-adventure: #d6ebe8;  /* safaris, shows: turquoise */
+
+  --rg-radius: 3px;
+  --rg-shadow: 0 1px 0 rgba(134, 97, 29, 0.18), 0 10px 22px -16px rgba(60, 30, 10, 0.5);
+  /* jadwal: the gold rule a painter draws just inside the paper's edge */
+  --rg-jadwal: inset 0 0 0 4px var(--rg-surface), inset 0 0 0 5px rgba(195, 148, 54, 0.75);
+
+  --rg-paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .45 0 0 0 0 .32 0 0 0 0 .16 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)' opacity='.16'/%3E%3C/svg%3E");
+}
+
+/* 1. Page: wasli paper printed all over with a chintz bel, washed back so text reads */
+body.rg-theme {
+  background-color: var(--rg-bg);
+  background-image:
+    linear-gradient(rgba(244, 233, 210, 0.6), rgba(244, 233, 210, 0.6)),
+    var(--rg-paper-grain),
+    url("/raahgir-theme/assets/chintz.svg");
+  background-size: auto, 220px 220px, 200px 200px;
+  color: var(--rg-text);
+}
+
+/* 2. Hero: a deeper folio, hashiya across the top, Pichwai lotus pond at the base */
+.rg-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: 72px 24px 210px;
+  background-color: #efe0c2;
+  background-image:
+    radial-gradient(1100px 420px at 50% 0%, rgba(252, 246, 233, 0.95), transparent 70%),
+    var(--rg-paper-grain);
+  background-size: auto, 220px 220px;
+  border-bottom: 0;
+}
+.rg-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 22px;
+  background: url("/raahgir-theme/assets/hashiya.svg") left top / 44px 22px repeat-x;
+  z-index: -1;
+  pointer-events: none;
+}
+.rg-hero::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 180px;
+  background: url("/raahgir-theme/assets/pichwai.svg") left bottom / 540px 180px repeat-x;
+  z-index: -1;
+  pointer-events: none;
+}
+.rg-hero--compact { padding-bottom: 140px; }
+.rg-hero--compact::after { height: 120px; background-size: 360px 120px; }
+
+/* 3. Section title with a bel (flowering creeper) drawn under it */
+.rg-section-title {
+  position: relative;
+  padding-bottom: 26px;
+  margin-bottom: 18px;
+}
+.rg-section-title::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: min(260px, 72%);
+  height: 22px;
+  background: url("/raahgir-theme/assets/bel.svg") left center / 94px 22px repeat-x;
+  pointer-events: none;
+}
+.rg-section-title--center { text-align: center; }
+.rg-section-title--center::after { left: 50%; transform: translateX(-50%); }
+
+/* full-width creeper between big sections */
+.rg-divider {
+  height: 24px;
+  border: 0;
+  margin: 40px 0;
+  background: url("/raahgir-theme/assets/bel.svg") center / 103px 24px repeat-x;
+}
+
+/* 4. Band: a jaali-screened panel with a painted gold rule inside its edge */
+.rg-band {
+  position: relative;
+  background-color: var(--rg-surface-warm);
+  background-image: url("/raahgir-theme/assets/jaali.svg");
+  background-size: 48px 48px;
+  border: 1px solid var(--rg-border);
+  border-radius: var(--rg-radius);
+  box-shadow: inset 0 0 0 4px var(--rg-surface-warm), inset 0 0 0 5px rgba(195, 148, 54, 0.55);
+}
+.rg-band--rose { background-color: #f8e6e5; box-shadow: inset 0 0 0 4px #f8e6e5, inset 0 0 0 5px rgba(199, 86, 107, 0.4); }
+.rg-band--sage { background-color: #e8f0e3; box-shadow: inset 0 0 0 4px #e8f0e3, inset 0 0 0 5px rgba(46, 106, 79, 0.35); }
+.rg-band--lavender { background-color: #e8e7f2; box-shadow: inset 0 0 0 4px #e8e7f2, inset 0 0 0 5px rgba(43, 49, 112, 0.35); }
+
+/* 5. Card: a leaf of paper with its jadwal rule; the category pigment runs down the spine */
+.rg-card {
+  background-color: var(--rg-surface);
+  border: 1px solid var(--rg-border);
+  border-radius: var(--rg-radius);
+  box-shadow: var(--rg-jadwal), var(--rg-shadow);
+  transition: box-shadow .18s ease, border-color .18s ease;
+}
+.rg-card:hover {
+  border-color: #c4a46c;
+  box-shadow: var(--rg-jadwal), 0 1px 0 rgba(134, 97, 29, .25), 0 16px 26px -18px rgba(60, 30, 10, .6);
+}
+.rg-card[data-cat] { border-left: 5px solid var(--rg-cat, var(--rg-border)); }
+/* --rg-cat = pigment, --rg-cat-bg = its wash, --rg-cat-ink = text on the wash */
+[data-cat="heritage"]  { --rg-cat: #9b2f1f; --rg-cat-bg: var(--rg-cat-heritage); --rg-cat-ink: #7e2416; }
+[data-cat="nature"]    { --rg-cat: #2e6a4f; --rg-cat-bg: var(--rg-cat-nature); --rg-cat-ink: #24563f; }
+[data-cat="spiritual"] { --rg-cat: #d9a12b; --rg-cat-bg: var(--rg-cat-spiritual); --rg-cat-ink: #6e4b0c; }
+[data-cat="coast"]     { --rg-cat: #24407a; --rg-cat-bg: var(--rg-cat-coast); --rg-cat-ink: #24407a; }
+[data-cat="food"]      { --rg-cat: #c7566b; --rg-cat-bg: var(--rg-cat-food); --rg-cat-ink: #8e2f45; }
+[data-cat="adventure"] { --rg-cat: #1f6f6f; --rg-cat-bg: var(--rg-cat-adventure); --rg-cat-ink: #1a5c5c; }
+
+/* Folio: a card framed like a painting, gold konia ornaments in all four corners */
+.rg-folio {
+  background-image:
+    url("/raahgir-theme/assets/konia-tl.svg"), url("/raahgir-theme/assets/konia-tr.svg"),
+    url("/raahgir-theme/assets/konia-bl.svg"), url("/raahgir-theme/assets/konia-br.svg");
+  background-position: 6px 6px, calc(100% - 6px) 6px, 6px calc(100% - 6px), calc(100% - 6px) calc(100% - 6px);
+  background-size: 40px 40px;
+  background-repeat: no-repeat;
+}
+
+/* Jharokha: a cusped Rajput arch crowning a panel */
+.rg-arch {
+  position: relative;
+  margin-top: 56px;
+}
+.rg-arch::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% - 1px);
+  width: min(300px, 80%);
+  height: 64px;
+  transform: translateX(-50%);
+  background: url("/raahgir-theme/assets/jharokha.svg") center bottom / 100% 100% no-repeat;
+  pointer-events: none;
+}
+
+/* Hashiya band: the painted margin, for headers of important panels */
+.rg-hashiya {
+  height: 18px;
+  background: url("/raahgir-theme/assets/hashiya.svg") left center / 36px 18px repeat-x;
+}
+
+/* Gota-patti: gold ribbon trim hanging from an edge */
+.rg-gota {
+  height: 12px;
+  background: url("/raahgir-theme/assets/gota.svg") left top / 17px 12px repeat-x;
+}
+
+/* Leheriya: a dyed strip, for the top edge and ribbons */
+.rg-leheriya {
+  background: url("/raahgir-theme/assets/leheriya.svg") 0 0 / 54px 54px;
+}
+
+/* Bandhani: tied dots on a sindoor-red ground */
+.rg-bandhani {
+  background: var(--rg-hirmichi) url("/raahgir-theme/assets/bandhani.svg") 0 0 / 28px 28px;
+  color: var(--rg-cream);
+}
+
+/* Grounds: whole sections printed like a length of cloth. Text goes on a cartouche or card. */
+.rg-ground {
+  position: relative;
+  color: var(--rg-cream);
+}
+.rg-ground--jaal { background: #8e2c1d url("/raahgir-theme/assets/jaal-royal.svg") 0 0 / 115px 465px; }
+.rg-ground--green { background: #1f3b2c url("/raahgir-theme/assets/jaal-green.svg") 0 0 / 115px 465px; }
+.rg-ground--paisley { background: linear-gradient(rgba(12, 32, 48, 0.32), rgba(12, 32, 48, 0.32)), #16405a url("/raahgir-theme/assets/paisley.svg") 0 0 / 120px 120px; }
+.rg-ground--damask { background: #6e1d14 url("/raahgir-theme/assets/damask.svg") 0 0 / 120px 120px; }
+/* the one light ground: ivory scalloped mehrabs, each holding a flowering plant */
+.rg-ground--mehrab { color: var(--rg-text); background: #f8f1e3 url("/raahgir-theme/assets/mehrab.svg") 0 0 / 88px 104px; }
+/* a painted margin closes each ground, top and bottom */
+.rg-ground::before,
+.rg-ground::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 20px;
+  background: url("/raahgir-theme/assets/hashiya.svg") left center / 40px 20px repeat-x;
+  box-shadow: 0 0 0 1px rgba(42, 29, 21, 0.5);
+  pointer-events: none;
+  z-index: 1;
+}
+.rg-ground::before { top: 0; }
+.rg-ground::after { bottom: 0; }
+
+/* Cartouche: the plain, gold-framed plaque a title sits in on a patterned page */
+.rg-cartouche {
+  position: relative;
+  display: inline-block;
+  padding: 18px 34px 20px;
+  color: var(--rg-text);
+  background: var(--rg-surface);
+  border: 1px solid #6e4a1c;
+  box-shadow:
+    inset 0 0 0 4px var(--rg-surface), inset 0 0 0 5px var(--rg-gold), inset 0 0 0 7px var(--rg-surface), inset 0 0 0 8px var(--rg-hirmichi),
+    0 0 0 4px rgba(42, 29, 21, 0.25), 0 18px 30px -18px rgba(0, 0, 0, 0.6);
+}
+
+/* Mehrab: a panel shaped like an arched niche */
+.rg-mehrab {
+  border-radius: 50% 50% 3px 3px / 150px 150px 3px 3px;
+}
+
+/* Kinari: a narrow saree border along the top edge of a card */
+.rg-card:not(.rg-folio)::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 8px;
+  background: url("/raahgir-theme/assets/kinari.svg") left top / 23px 8px repeat-x;
+  border-radius: var(--rg-radius) var(--rg-radius) 0 0;
+  pointer-events: none;
+}
+.rg-card:not(.rg-folio) { position: relative; }
+
+/* Ajrakh: indigo and madder block print */
+.rg-ajrakh {
+  background: var(--rg-indigo) url("/raahgir-theme/assets/ajrakh.svg") 0 0 / 56px 56px;
+  color: var(--rg-cream);
+}
+
+/* photo frame for destination images: a jharokha window */
+.rg-photo {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 50% 50% 2px 2px / 28% 28% 2px 2px;
+  border: 5px solid var(--rg-surface);
+  outline: 2px solid var(--rg-gold);
+  outline-offset: -1px;
+  background: var(--rg-cat-bg, var(--rg-bg-deep)) url("/raahgir-theme/assets/jaali.svg") 0 0 / 48px 48px;
+}
+
+/* 6. Chip for category labels: pigment wash, ink-dark text */
+.rg-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 9px 2px;
+  border-radius: 2px;
+  border: 1px solid color-mix(in srgb, var(--rg-cat, #b99766) 45%, transparent);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: .02em;
+  color: var(--rg-cat-ink, var(--rg-text));
+  background: var(--rg-cat-bg, var(--rg-bg-deep));
+}
+
+/* 7. Buttons: enamel plaques with a gold rule */
+.rg-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 44px; padding: 0 20px; border-radius: 2px;
+  font-weight: 600; font-size: 16px; cursor: pointer; white-space: nowrap;
+  border: 1px solid transparent;
+  transition: background-color .18s ease, border-color .18s ease;
+}
+.rg-btn--primary { background: var(--rg-hirmichi); color: var(--rg-cream); box-shadow: inset 0 0 0 2px var(--rg-hirmichi), inset 0 0 0 3px var(--rg-gold-light); }
+.rg-btn--primary:hover { background: #7e2416; }
+.rg-btn--secondary { background: var(--rg-surface); color: var(--rg-text); border-color: var(--rg-border); }
+.rg-btn--secondary:hover { background: var(--rg-bg-deep); }
+.rg-btn:focus-visible, .rg-card:focus-visible { outline: 3px solid rgba(36, 64, 122, .5); outline-offset: 2px; }
+
+/* 8. Empty states: a mandana drawn in red ochre above the message */
+.rg-empty {
+  text-align: center;
+  padding: 170px 24px 40px;
+  background: url("/raahgir-theme/assets/mandana-geru.svg") center 18px / 136px 136px no-repeat;
+  color: var(--rg-text-2);
+}
+
+/* Footer: Ajrakh cloth with a hashiya edge, mandana in the corner */
+.rg-footer {
+  position: relative;
+  overflow: hidden;
+  color: var(--rg-cream);
+  background-color: var(--rg-indigo);
+  background-image: linear-gradient(rgba(20, 26, 56, .86), rgba(20, 26, 56, .9)), url("/raahgir-theme/assets/ajrakh.svg");
+  background-size: auto, 56px 56px;
+  border-top: 0;
+}
+.rg-footer::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 18px;
+  background: url("/raahgir-theme/assets/hashiya.svg") left center / 36px 18px repeat-x;
+  pointer-events: none;
+}
+.rg-footer::after {
+  content: "";
+  position: absolute;
+  width: 360px; height: 360px;
+  right: -150px; bottom: -170px;
+  background: url("/raahgir-theme/assets/mandana-lime.svg") center / contain no-repeat;
+  opacity: .14;
+  pointer-events: none;
+}
+
+/* 9. Itinerary timeline: a gold dotted route with sindoor stop medallions */
+.rg-route { position: relative; padding-left: 34px; }
+.rg-route::before {
+  content: ""; position: absolute; left: 11px; top: 6px; bottom: 6px;
+  border-left: 2px dotted var(--rg-gold);
+}
+.rg-route > * { position: relative; }
+.rg-route > *::before {
+  content: ""; position: absolute; left: -30px; top: 6px;
+  width: 14px; height: 14px; border-radius: 50%;
+  background: radial-gradient(circle, var(--rg-peori) 0 2px, var(--rg-sindoor) 2.5px 4.5px, var(--rg-gold-light) 5px);
+  box-shadow: 0 0 0 1px var(--rg-gold-deep), 0 0 0 4px var(--rg-bg);
+}
+
+/* Blue pottery medallion behind a numeral */
+.rg-rosette {
+  display: inline-grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  background: url("/raahgir-theme/assets/rosette.svg") center / contain no-repeat;
+  color: #1f3f8f;
+  font-family: var(--font-hindi, serif);
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+@media (max-width: 720px) {
+  .rg-hero { padding: 48px 16px 160px; }
+  .rg-hero::after { height: 130px; background-size: 390px 130px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rg-card, .rg-btn { transition: none; }
+}
