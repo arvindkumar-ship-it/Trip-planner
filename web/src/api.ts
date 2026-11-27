@@ -1,0 +1,368 @@
+import type { Category, Plan, Tag } from '@raahgir/engine';
+import { dislikedTags, likedTags, type DraftMember, type DraftTrip } from './draft';
+
+/* ------------------------------------------------------------------------------------------
+ * Types shared with the server's JSON
+ * ---------------------------------------------------------------------------------------- */
+
+export interface PlaceCard {
+  id: string;
+  name: string;
+  area: string;
+  category: Category;
+  tags: Tag[];
+  description: string;
+  ticketInr: number;
+  stepFree: boolean;
+  hours: string[];
+}
+
+export interface CitySummary {
+  id: string;
+  name: string;
+  defaultBase: { name: string };
+  places: PlaceCard[];
+}
+
+export interface Question {
+  pair: [PlaceCard, PlaceCard] | null;
+  topTags: Tag[];
+}
+
+export type Role = 'owner' | 'admin' | 'planner' | 'viewer';
+export type PlanId = 'free' | 'yatri' | 'agency';
+
+export interface PlanLimits {
+  standardPlansPerMonth: number;
+  deepPlansPerMonth: number;
+  maxDays: number;
+  maxTravellers: number;
+  seats: number;
+  savedTravellers: number;
+  concurrentPlans: number;
+  apiAccess: boolean;
+  branding: boolean;
+  calendarExport: boolean;
+}
+
+export interface PlanDefinition {
+  id: PlanId;
+  name: string;
+  tagline: string;
+  pricePaise: { month: number; year: number };
+  limits: PlanLimits;
+  features: string[];
+}
+
+export interface Catalog {
+  plans: PlanDefinition[];
+  deepPack: { id: string; name: string; credits: number; pricePaise: number };
+}
+
+export interface Usage {
+  period: string;
+  standard: { used: number; limit: number };
+  deep: { used: number; limit: number };
+  deepCredits: number;
+  seats: { used: number; limit: number };
+  savedTravellers: { used: number; limit: number };
+}
+
+export interface Session {
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    phone: string | null;
+    homeCity: string | null;
+    bio: string | null;
+    defaultVegetarian: boolean;
+    marketingOptIn: boolean;
+    emailVerified: boolean;
+    createdAt: string;
+    isPlatformAdmin: boolean;
+  };
+  workspace: {
+    id: string;
+    name: string;
+    kind: 'personal' | 'agency';
+    state: 'active' | 'suspended';
+    role: Role;
+    brandName: string | null;
+    brandColor: string | null;
+    supportPhone: string | null;
+  };
+  workspaces: Array<{ id: string; name: string; kind: 'personal' | 'agency'; role: Role; planId: PlanId }>;
+  entitlement: { planId: PlanId; planName: string; interval: 'month' | 'year' | null; periodEnd: string | null; limits: PlanLimits };
+  usage: Usage;
+}
+
+export interface TripSummary {
+  stops: number;
+  splits: number;
+  averageFit: number;
+  lowestFit: number;
+  onTimePercent: number;
+  depth: 'standard' | 'deep';
+  mustSeeMissing: number;
+  travellers: string[];
+}
+
+export interface TripCard {
+  id: string;
+  title: string;
+  clientName: string | null;
+  cityId: string;
+  cityName: string;
+  startDate: string;
+  days: number;
+  latestVersion: number;
+  summary: TripSummary | null;
+  createdAt: string;
+  updatedAt: string;
+  archived: boolean;
+}
+
+export interface ShareLink {
+  id: string;
+  token: string;
+  createdAt: string;
+  expiresAt: string | null;
+  views: number;
+  expired: boolean;
+}
+
+export interface TripDetail {
+  trip: TripCard;
+  draft: DraftTrip;
+  plan: Plan | null;
+  planDraft: DraftTrip | null;
+  version: number | null;
+  versions: Array<{ version: number; depth: string; createdAt: string; createdBy: string; summary: TripSummary | null }>;
+  shareLinks: ShareLink[];
+  feedback: Array<{ version: number; placeId: string; traveller: string; rating: number; note: string | null; consent: boolean }>;
+}
+
+export interface SavedTraveller {
+  id: string;
+  relation: string | null;
+  updatedAt: string;
+  member: DraftMember;
+}
+
+export interface SharedTrip {
+  title: string;
+  cityId: string;
+  cityName: string;
+  plan: Plan;
+  travellers: Array<{ name: string; ageBand: string }>;
+  brand: { name: string; color: string | null; phone: string | null } | null;
+}
+
+export interface Order {
+  gateway: 'razorpay' | 'demo';
+  orderId: string;
+  amountPaise: number;
+  currency: string;
+  label: string;
+  keyId: string | null;
+  prefill: { name: string; email: string; contact: string };
+}
+
+export interface BillingInfo {
+  planId: PlanId;
+  interval: 'month' | 'year' | null;
+  periodEnd: string | null;
+  usage: Usage;
+  orders: Array<{ id: string; label: string; amountPaise: number; currency: string; gateway: string; paymentId: string; paidAt: string; invoiceNumber: string }>;
+  canManage: boolean;
+  payments: 'razorpay' | 'demo' | 'off';
+  catalog: Catalog;
+}
+
+export interface Members {
+  members: Array<{ userId: string; name: string; email: string; role: Role; joinedAt: string }>;
+  invitations: Array<{ id: string; email: string; role: Role; createdAt: string; expiresAt: string }>;
+}
+
+export interface AuditEntry {
+  id: number;
+  action: string;
+  target: string | null;
+  meta: Record<string, unknown> | null;
+  ip: string | null;
+  at: string;
+  actor: string;
+}
+
+export interface DeviceSession {
+  id: string;
+  device: string;
+  ip: string;
+  createdAt: string;
+  lastSeenAt: string;
+  current: boolean;
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Transport
+ * ---------------------------------------------------------------------------------------- */
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code?: string,
+  ) {
+    super(message);
+  }
+}
+
+/** Fired when any call finds the session gone, so the app can send the person to sign in. */
+export const SESSION_EXPIRED_EVENT = 'raahgir:session-expired';
+
+export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      method,
+      credentials: 'same-origin',
+      // The custom header is the CSRF defence: cross-site pages cannot send it.
+      headers: { 'x-raahgir-csrf': '1', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError('Could not reach Raahgir. Check your connection and try again.', 0);
+  }
+  const payload = (await response.json().catch(() => ({}))) as { error?: string; code?: string };
+  if (!response.ok) {
+    if (response.status === 401 && payload.code === 'unauthenticated') window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+    throw new ApiError(payload.error ?? `Request failed (${response.status}).`, response.status, payload.code);
+  }
+  return payload as T;
+}
+
+const get = <T>(path: string) => request<T>('GET', path);
+const post = <T>(path: string, body: unknown = {}) => request<T>('POST', path, body);
+const patch = <T>(path: string, body: unknown) => request<T>('PATCH', path, body);
+const put = <T>(path: string, body: unknown) => request<T>('PUT', path, body);
+const del = <T>(path: string) => request<T>('DELETE', path);
+
+const profileOf = (member: DraftMember) => ({
+  name: member.name,
+  ageBand: member.ageBand,
+  liked: likedTags(member),
+  disliked: dislikedTags(member),
+  comparisons: member.comparisons,
+});
+
+export const api = {
+  /* Engine and public */
+  cities: () => get<CitySummary[]>('/api/cities'),
+  nextQuestion: (cityId: string, member: DraftMember) => post<Question>('/api/taste/next', { cityId, profile: profileOf(member) }),
+  /** Anonymous "try it" planning: standard depth, short trips. */
+  plan: (draft: DraftTrip) =>
+    post<Plan>('/api/plans', {
+      cityId: draft.cityId,
+      startDate: draft.startDate,
+      days: draft.days,
+      dayStart: draft.dayStart,
+      dayEnd: draft.dayEnd,
+      mustSee: draft.mustSee,
+      exclude: draft.exclude,
+      depth: 'standard',
+      members: draft.members.map((member) => ({
+        ...profileOf(member),
+        mobility: member.mobility,
+        pace: member.pace,
+        vegetarian: member.vegetarian,
+        heatTolerance: member.heatTolerance,
+        crowdTolerance: member.crowdTolerance,
+      })),
+    }),
+  pricing: () => get<Catalog>('/api/pricing'),
+  config: () => get<{ payments: 'razorpay' | 'demo' | 'off'; razorpayKeyId: string | null }>('/api/config'),
+  shared: (token: string) => get<SharedTrip>(`/api/share/${encodeURIComponent(token)}`),
+
+  /* Auth */
+  signup: (input: { name: string; email: string; password: string; marketingOptIn: boolean; inviteToken?: string }) => post<Session>('/api/auth/signup', input),
+  login: (email: string, password: string) => post<Session>('/api/auth/login', { email, password }),
+  logout: () => post('/api/auth/logout'),
+  forgot: (email: string) => post<{ message: string }>('/api/auth/forgot', { email }),
+  reset: (token: string, password: string) => post('/api/auth/reset', { token, password }),
+  verifyEmail: (token: string) => post('/api/auth/verify-email', { token }),
+  invitation: (token: string) => get<{ email: string; role: Role; workspaceName: string; invitedBy: string; accountExists: boolean }>(`/api/invitations/${encodeURIComponent(token)}`),
+  acceptInvitation: (token: string) => post<Session>(`/api/invitations/${encodeURIComponent(token)}/accept`),
+
+  /* Me */
+  me: () => get<Session>('/api/me'),
+  updateMe: (patchBody: Partial<{ name: string; phone: string | null; homeCity: string | null; bio: string | null; defaultVegetarian: boolean; marketingOptIn: boolean }>) => patch<Session>('/api/me', patchBody),
+  changePassword: (currentPassword: string, newPassword: string) => post<{ revokedSessions: number }>('/api/me/password', { currentPassword, newPassword }),
+  resendVerification: () => post('/api/me/resend-verification'),
+  sessions: () => get<DeviceSession[]>('/api/me/sessions'),
+  revokeSession: (id: string) => del(`/api/me/sessions/${id}`),
+  revokeOtherSessions: () => post<{ revoked: number }>('/api/me/sessions/revoke-others'),
+  deleteAccount: (password: string) => post('/api/me/delete', { password }),
+
+  /* Workspace */
+  createAgency: (name: string) => post<Session>('/api/workspaces', { name }),
+  switchWorkspace: (workspaceId: string) => post<Session>('/api/workspaces/switch', { workspaceId }),
+  updateWorkspace: (body: Partial<{ name: string; brandName: string | null; brandColor: string | null; supportPhone: string | null }>) => patch<Session>('/api/workspace', body),
+  deleteWorkspace: () => del<Session>('/api/workspace'),
+  members: () => get<Members>('/api/workspace/members'),
+  invite: (email: string, role: Exclude<Role, 'owner'>) => post<{ inviteUrl: string }>('/api/workspace/invitations', { email, role }),
+  revokeInvitation: (id: string) => del(`/api/workspace/invitations/${id}`),
+  changeRole: (userId: string, role: Exclude<Role, 'owner'>) => patch<Members>(`/api/workspace/members/${userId}`, { role }),
+  removeMember: (userId: string) => del(`/api/workspace/members/${userId}`),
+  transferOwnership: (userId: string) => post<Session>('/api/workspace/transfer', { userId }),
+  audit: (before?: number) => get<{ entries: AuditEntry[]; nextBefore: number | null }>(`/api/workspace/audit${before ? `?before=${before}` : ''}`),
+  apiKeys: () => get<Array<{ id: string; name: string; prefix: string; createdAt: string; lastUsedAt: string | null; createdBy: string }>>('/api/workspace/api-keys'),
+  createApiKey: (name: string) => post<{ id: string; name: string; prefix: string; secret: string }>('/api/workspace/api-keys', { name }),
+  revokeApiKey: (id: string) => del(`/api/workspace/api-keys/${id}`),
+
+  /* Billing */
+  billing: () => get<BillingInfo>('/api/billing'),
+  createOrder: (product: string) => post<Order>('/api/billing/orders', { product }),
+  verifyPayment: (orderId: string, paymentId: string, signature: string) => post<{ status: 'paid' | 'pending' }>('/api/billing/verify', { orderId, paymentId, signature }),
+  completeDemoOrder: (orderId: string) => post<{ status: 'paid' }>('/api/billing/demo-complete', { orderId }),
+
+  /* Trips */
+  trips: (archived = false, q = '') => get<TripCard[]>(`/api/trips?archived=${archived ? 1 : 0}&q=${encodeURIComponent(q)}`),
+  createTrip: (body: { title?: string; clientName?: string | null; draft: DraftTrip }) => post<TripCard>('/api/trips', body),
+  trip: (id: string, version?: number) => get<TripDetail>(`/api/trips/${id}${version ? `?version=${version}` : ''}`),
+  updateTrip: (id: string, body: { title?: string; clientName?: string | null; draft?: DraftTrip }) => patch<TripCard>(`/api/trips/${id}`, body),
+  deleteTrip: (id: string) => del(`/api/trips/${id}`),
+  archiveTrip: (id: string, archived: boolean) => post(`/api/trips/${id}/archive`, { archived }),
+  duplicateTrip: (id: string) => post<TripCard>(`/api/trips/${id}/duplicate`),
+  planTrip: (id: string, depth: 'standard' | 'deep') => post<{ version: number; source: 'allowance' | 'credit' }>(`/api/trips/${id}/plan`, { depth }),
+  share: (id: string, expiresInDays: number | null) => post<ShareLink>(`/api/trips/${id}/share`, { expiresInDays }),
+  revokeShare: (id: string, linkId: string) => del(`/api/trips/${id}/share/${linkId}`),
+  saveFeedback: (id: string, entries: TripDetail['feedback']) => put(`/api/trips/${id}/feedback`, { entries }),
+
+  /* Family */
+  travellers: () => get<SavedTraveller[]>('/api/travellers'),
+  saveTraveller: (member: DraftMember, relation: string | null, id?: string) =>
+    id ? put<SavedTraveller>(`/api/travellers/${id}`, { member, relation }) : post<SavedTraveller>('/api/travellers', { member, relation }),
+  deleteTraveller: (id: string) => del(`/api/travellers/${id}`),
+
+  /* Platform admin */
+  adminOverview: () =>
+    get<{
+      users: number;
+      newUsers30d: number;
+      workspaces: number;
+      agencies: number;
+      trips: number;
+      plans30d: number;
+      deepPlans30d: number;
+      revenue30dPaise: number;
+      demoRevenue30dPaise: number;
+      feedbackConsented: number;
+      planMix: Array<{ plan: string; workspaces: number }>;
+      dailyPlans: Array<{ day: string; runs: number }>;
+    }>('/api/admin/overview'),
+  adminWorkspaces: (q: string) =>
+    get<Array<{ id: string; name: string; kind: string; state: string; createdAt: string; ownerEmail: string; plan: string; trips: number; members: number }>>(`/api/admin/workspaces?q=${encodeURIComponent(q)}`),
+  adminSetState: (id: string, state: 'active' | 'suspended') => post(`/api/admin/workspaces/${id}/state`, { state }),
+  adminOutbox: () => get<Array<{ id: string; to: string; subject: string; body: string; at: string }>>('/api/admin/outbox'),
+};
