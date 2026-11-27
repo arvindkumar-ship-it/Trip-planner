@@ -1,0 +1,341 @@
+import { crowdAt, temperatureC, travelMinutes } from './environment';
+import {
+  COMFORTABLE_STOPS,
+  MEAL_GAP_MINUTES,
+  MEAL_WINDOW,
+  NEARBY_REST_UTILITY,
+  RUSHED_PENALTY_PER_STOP,
+  canAccess,
+  energyAfterRest,
+  energyAfterTravel,
+  energyAfterVisit,
+  energyCapacity,
+  visitUtility,
+  type VisitConditions,
+} from './experience';
+import type { Member, Place } from './model';
+import { simulateDay, type DaySchedule, type ScheduleContext, type ScheduledStop, type Stop } from './schedule';
+
+/**
+ * Judges one day for the whole group, and decides where the group should
+ * briefly split: while the group visits a place, a few members rest at a café
+ * nearby or see another place close by, and everyone regroups at the exit.
+ *
+ * Family rules for splits:
+ *  - only a minority leaves (if most would rather not go, the stop is wrong);
+ *  - a child is never without an able-bodied adult, on either side;
+ *  - children, teenagers and anyone with limited mobility never go off alone;
+ *  - the side trip must fit, travel included, inside the group's visit.
+ */
+
+/** A split must beat staying together by this much per person (coordination, phone calls). */
+const SPLIT_COST = 1.5;
+const MAX_CHOSEN_SPLITS_PER_DAY = 2;
+export const SIDE_TRIP_RADIUS_KM = 1;
+const LUNCH_MISSED_PENALTY = 6;
+const SKIPPED_STOP_PENALTY = 4;
+const OVERTIME_PENALTY_PER_MIN = 0.2;
+const EXHAUSTION_PENALTY_PER_UNIT = 0.6;
+/** Splitting is not worth organising for a short stop or a meal. */
+const MIN_SPLIT_MINUTES = 40;
+const TIRED_SHARE = 0.35;
+/**
+ * Energy saved now is worth something later in the day, but only to someone
+ * who would otherwise run low: utility per unit saved, scaled by how far
+ * below LOW_ENERGY_SHARE the person would end up after the main visit.
+ */
+const SAVED_ENERGY_VALUE = 0.15;
+const LOW_ENERGY_SHARE = 0.6;
+/** Fairness weight: welfare = total + FAIRNESS × n × worst member's score. */
+const FAIRNESS = 0.5;
+
+export type Alternative = { kind: 'rest-nearby' } | { kind: 'place'; placeId: string; minutes: number };
+
+export type SplitReason = 'access' | 'effort' | 'heat' | 'tired' | 'interest';
+
+export interface Split {
+  memberIds: string[];
+  alternative: Alternative;
+  reason: SplitReason;
+}
+
+export interface VisitOutcome {
+  scheduled: ScheduledStop;
+  temperatureC: number;
+  crowd: number;
+  utilities: Record<string, number>;
+  split?: Split;
+}
+
+export interface MemberDay {
+  memberId: string;
+  score: number;
+  lowestEnergyShare: number;
+  missedLunch: boolean;
+}
+
+export interface DayEvaluation {
+  schedule: DaySchedule;
+  outcomes: VisitOutcome[];
+  members: MemberDay[];
+  welfare: number;
+  /** Places the whole group actually visits (skipped stops excluded). */
+  visitedPlaceIds: string[];
+  /** Places a subgroup visits during a split. */
+  sideTripPlaceIds: string[];
+}
+
+export interface DayContext extends ScheduleContext {
+  month: number;
+  dayEnd: number;
+  members: Member[];
+  /** Candidate side-trip places near each place. */
+  nearby: Map<string, Place[]>;
+  /** Places already used elsewhere in the trip, so a subgroup does not duplicate them. */
+  usedPlaceIds: Set<string>;
+}
+
+interface MemberState {
+  energy: number;
+  lowestShare: number;
+  score: number;
+  stops: number;
+  lastMealEnd: number;
+  hadLunch: boolean;
+}
+
+type SlotConditions = Omit<VisitConditions, 'energy' | 'recentlyAte'>;
+
+export function evaluateDay(route: Stop[], context: DayContext): DayEvaluation {
+  const schedule = simulateDay(route, context);
+  const { members } = context;
+  const state = new Map<string, MemberState>(
+    members.map((member) => [
+      member.id,
+      { energy: energyCapacity(member), lowestShare: 1, score: 0, stops: 0, lastMealEnd: -Infinity, hadLunch: false },
+    ]),
+  );
+  const outcomes: VisitOutcome[] = [];
+  const sideTrips = new Set<string>();
+  let chosenSplits = 0;
+
+  for (const scheduled of schedule.stops) {
+    if (scheduled.status !== 'ok') continue;
+    for (const member of members) {
+      const s = state.get(member.id)!;
+      s.energy = energyAfterTravel(s.energy, scheduled.travelIn);
+    }
+
+    const minutes = scheduled.end - scheduled.start;
+    const temperature = temperatureC(context.city, context.month, scheduled.start + minutes / 2);
+    const inMealWindow = scheduled.start >= MEAL_WINDOW.from && scheduled.start <= MEAL_WINDOW.to;
+
+    if (scheduled.stop.kind === 'rest') {
+      for (const member of members) {
+        const s = state.get(member.id)!;
+        s.energy = energyAfterRest(member, s.energy, minutes);
+      }
+      outcomes.push({ scheduled, temperatureC: temperature, crowd: 0, utilities: Object.fromEntries(members.map((m) => [m.id, 0])) });
+      continue;
+    }
+
+    const place = context.places.get(scheduled.stop.placeId)!;
+    const slot: SlotConditions = { minutes, temperatureC: temperature, crowd: crowdAt(place, scheduled.start), inMealWindow };
+    const conditionsFor = (member: Member, crowd = slot.crowd, slotMinutes = minutes): VisitConditions => {
+      const s = state.get(member.id)!;
+      return { ...slot, crowd, minutes: slotMinutes, energy: s.energy, recentlyAte: scheduled.start - s.lastMealEnd < MEAL_GAP_MINUTES };
+    };
+    const mainUtility = (member: Member) => visitUtility(member, place, conditionsFor(member));
+    const sideUtility = (member: Member, alternative: Alternative) => {
+      if (alternative.kind === 'rest-nearby') return NEARBY_REST_UTILITY;
+      const other = context.places.get(alternative.placeId)!;
+      return visitUtility(member, other, conditionsFor(member, crowdAt(other, scheduled.start), alternative.minutes));
+    };
+
+    const energyShare = (member: Member) => state.get(member.id)!.energy / energyCapacity(member);
+    const energyAfter = (member: Member, alternative?: Alternative) => {
+      const current = state.get(member.id)!.energy;
+      if (!alternative) return energyAfterVisit(member, place, minutes, temperature, current);
+      if (alternative.kind === 'rest-nearby') return energyAfterRest(member, current, minutes);
+      return energyAfterVisit(member, context.places.get(alternative.placeId)!, minutes, temperature, current);
+    };
+    const splitGain = (member: Member, alternative: Alternative) =>
+      sideUtility(member, alternative) - mainUtility(member) + savedEnergyValue(member, energyAfter(member), energyAfter(member, alternative));
+    const split = chooseSplit(place, scheduled, context, splitGain, energyShare, chosenSplits < MAX_CHOSEN_SPLITS_PER_DAY);
+    if (split && split.reason !== 'access') chosenSplits++;
+    if (split?.alternative.kind === 'place') sideTrips.add(split.alternative.placeId);
+
+    const utilities: Record<string, number> = {};
+    for (const member of members) {
+      const s = state.get(member.id)!;
+      const alternative = split?.memberIds.includes(member.id) ? split.alternative : undefined;
+      const utility = alternative ? sideUtility(member, alternative) : mainUtility(member);
+
+      if (!alternative) {
+        s.energy = energyAfterVisit(member, place, minutes, temperature, s.energy);
+        s.stops++;
+        if (place.meal) ate(s, scheduled.end, inMealWindow);
+      } else if (alternative.kind === 'rest-nearby') {
+        s.energy = energyAfterRest(member, s.energy, minutes);
+        if (inMealWindow && scheduled.start - s.lastMealEnd >= MEAL_GAP_MINUTES) ate(s, scheduled.end, true);
+      } else {
+        const other = context.places.get(alternative.placeId)!;
+        s.energy = energyAfterVisit(member, other, minutes, temperature, s.energy);
+        s.stops++;
+      }
+
+      utilities[member.id] = utility;
+      s.score += utility;
+      s.lowestShare = Math.min(s.lowestShare, s.energy / energyCapacity(member));
+    }
+
+    outcomes.push({ scheduled, temperatureC: temperature, crowd: slot.crowd, utilities, split });
+  }
+
+  const skipped = schedule.stops.filter((stop) => stop.status !== 'ok').length;
+  const overtime = Math.max(0, schedule.returnAt - context.dayEnd);
+  const lunchTimeCovered = schedule.returnAt >= MEAL_WINDOW.to && schedule.stops.some((stop) => stop.status === 'ok');
+
+  const memberDays = members.map((member): MemberDay => {
+    const s = state.get(member.id)!;
+    const missedLunch = lunchTimeCovered && !s.hadLunch;
+    const rushed = Math.max(0, s.stops - COMFORTABLE_STOPS[member.pace]);
+    const exhaustion = Math.max(0, -s.lowestShare * energyCapacity(member));
+    const score =
+      s.score -
+      (missedLunch ? LUNCH_MISSED_PENALTY : 0) -
+      rushed * RUSHED_PENALTY_PER_STOP -
+      skipped * SKIPPED_STOP_PENALTY -
+      overtime * OVERTIME_PENALTY_PER_MIN -
+      exhaustion * EXHAUSTION_PENALTY_PER_UNIT;
+    return { memberId: member.id, score, lowestEnergyShare: s.lowestShare, missedLunch };
+  });
+
+  return {
+    schedule,
+    outcomes,
+    members: memberDays,
+    welfare: welfare(memberDays),
+    visitedPlaceIds: outcomes.flatMap(({ scheduled }) => (scheduled.stop.kind === 'place' ? [scheduled.stop.placeId] : [])),
+    sideTripPlaceIds: [...sideTrips],
+  };
+}
+
+export function welfare(memberDays: MemberDay[]): number {
+  if (memberDays.length === 0) return 0;
+  const total = memberDays.reduce((sum, day) => sum + day.score, 0);
+  const worst = Math.min(...memberDays.map((day) => day.score));
+  return total + FAIRNESS * memberDays.length * worst;
+}
+
+function savedEnergyValue(member: Member, afterMain: number, afterSide: number): number {
+  const shareAfterMain = afterMain / energyCapacity(member);
+  const need = Math.min(1.5, Math.max(0, 1 - shareAfterMain / LOW_ENERGY_SHARE));
+  return SAVED_ENERGY_VALUE * need * Math.max(0, afterSide - afterMain);
+}
+
+function ate(state: MemberState, at: number, isLunch: boolean): void {
+  state.lastMealEnd = at;
+  if (isLunch) state.hadLunch = true;
+}
+
+function chooseSplit(
+  place: Place,
+  scheduled: ScheduledStop,
+  context: DayContext,
+  splitGain: (member: Member, alternative: Alternative) => number,
+  energyShare: (member: Member) => number,
+  mayChoose: boolean,
+): Split | undefined {
+  const { members } = context;
+  const blocked = members.some((member) => !canAccess(member, place));
+  const worthOrganising = place.category !== 'food' && scheduled.end - scheduled.start >= MIN_SPLIT_MINUTES;
+  if (!blocked && (!mayChoose || !worthOrganising)) return undefined;
+
+  let best: { split: Split; gain: number } | undefined;
+  for (const alternative of sideTripsFor(place, scheduled, context)) {
+    const gainOf = (member: Member) => splitGain(member, alternative);
+    const wanted = members.filter((member) => !canAccess(member, place) || gainOf(member) > SPLIT_COST);
+    const leavers = withFamilyRules(wanted, members, gainOf);
+    if (!leavers || leavers.length === 0) continue;
+
+    const mandatory = leavers.some((member) => !canAccess(member, place));
+    if (!mandatory && leavers.length > Math.floor(members.length / 2)) continue;
+    if (alternative.kind === 'place' && leavers.some((member) => !canAccess(member, context.places.get(alternative.placeId)!))) continue;
+
+    const gain = leavers.reduce((sum, member) => sum + gainOf(member), 0) - SPLIT_COST * leavers.length;
+    if (!mandatory && (!mayChoose || gain <= 0)) continue;
+    if (!best || gain > best.gain) {
+      const reason = reasonFor(leavers, place, scheduled, context, energyShare);
+      best = { split: { memberIds: leavers.map((m) => m.id), alternative, reason }, gain };
+    }
+  }
+  return best?.split;
+}
+
+/**
+ * Adjusts a proposed subgroup so neither side breaks family rules. Returns
+ * undefined when no valid split exists.
+ */
+function withFamilyRules(proposed: Member[], everyone: Member[], gainOf: (member: Member) => number): Member[] | undefined {
+  const leaving = new Set(proposed.map((member) => member.id));
+  const side = (isLeaving: boolean) => everyone.filter((member) => leaving.has(member.id) === isLeaving);
+
+  // A child stays with an adult on whichever side they are: move the adult who
+  // gains most (or, moving back, loses least) from the switch.
+  for (const isLeaving of [true, false]) {
+    if (!hasUnaccompaniedChild(side(isLeaving))) continue;
+    const candidates = side(!isLeaving).filter((m) => m.ageBand === 'adult' && m.mobility === 'full');
+    const companion = candidates.sort((a, b) => (isLeaving ? gainOf(b) - gainOf(a) : gainOf(a) - gainOf(b)))[0];
+    if (!companion) return undefined;
+    if (isLeaving) leaving.add(companion.id);
+    else leaving.delete(companion.id);
+  }
+
+  const alone = side(true);
+  if (alone.length === 1 && needsCompany(alone[0]!)) {
+    const companion = side(false)
+      .filter((m) => isGuardian(m) && m.mobility === 'full')
+      .sort((a, b) => gainOf(b) - gainOf(a))[0];
+    if (!companion) return undefined;
+    leaving.add(companion.id);
+  }
+
+  if (hasUnaccompaniedChild(side(false))) return undefined;
+  return side(true);
+}
+
+/** Someone who can look after a child on the move: an adult or senior who walks without help. */
+const isGuardian = (member: Member) => (member.ageBand === 'adult' || member.ageBand === 'senior') && member.mobility === 'full';
+const needsCompany = (member: Member) => member.ageBand !== 'adult' || member.mobility !== 'full';
+const hasUnaccompaniedChild = (group: Member[]) => group.some((m) => m.ageBand === 'child') && !group.some(isGuardian);
+
+/** A café break, plus nearby places that fit inside the group's visit with travel both ways. */
+function sideTripsFor(place: Place, scheduled: ScheduledStop, context: DayContext): Alternative[] {
+  const available = scheduled.end - scheduled.start;
+  const places = (context.nearby.get(place.id) ?? []).flatMap((other): Alternative[] => {
+    if (other.category === 'food' || context.usedPlaceIds.has(other.id) || other.closedOn.includes(context.weekday)) return [];
+    const there = travelMinutes(context.city, place, other, scheduled.start);
+    const back = travelMinutes(context.city, other, place, scheduled.end);
+    const minutes = Math.min(other.visit.typical, available - there - back);
+    const arrive = scheduled.start + there;
+    const open = other.hours.some((window) => window.open <= arrive && window.close >= arrive + minutes);
+    return minutes >= other.visit.min && open ? [{ kind: 'place', placeId: other.id, minutes }] : [];
+  });
+  return [{ kind: 'rest-nearby' }, ...places];
+}
+
+function reasonFor(
+  leavers: Member[],
+  place: Place,
+  scheduled: ScheduledStop,
+  context: DayContext,
+  energyShare: (member: Member) => number,
+): SplitReason {
+  if (leavers.some((member) => !canAccess(member, place))) return 'access';
+  if (leavers.some((member) => energyShare(member) < TIRED_SHARE)) return 'tired';
+  if (place.effort >= 0.6 && leavers.some((member) => member.ageBand === 'senior' || member.mobility !== 'full')) return 'effort';
+  const temperature = temperatureC(context.city, context.month, (scheduled.start + scheduled.end) / 2);
+  if (place.outdoor >= 0.6 && temperature >= 32) return 'heat';
+  return 'interest';
+}
