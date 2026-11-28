@@ -88,7 +88,7 @@ export function sanitizeDraft(value: unknown): DraftTrip {
     days: v.integer(json.days, 'draft.days', 1, MAX_DAYS),
     dayStart,
     dayEnd,
-    mustSee: v.list(json.mustSee, 'draft.mustSee', 10, placeId),
+    mustSee: v.list(json.mustSee, 'draft.mustSee', 100, placeId),
     exclude: v.list(json.exclude, 'draft.exclude', 20, placeId),
     depth: v.depth(json.depth, 'draft.depth'),
     members,

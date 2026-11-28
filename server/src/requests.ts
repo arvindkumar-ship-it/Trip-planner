@@ -74,7 +74,7 @@ export function parsePlanRequest(value: unknown, city: City): { trip: TripReques
       dayEnd,
       base,
       members,
-      mustSee: v.list(json.mustSee, 'mustSee', 10, placeId),
+      mustSee: v.list(json.mustSee, 'mustSee', 100, placeId),
       exclude: v.list(json.exclude, 'exclude', 20, placeId),
     },
     depth: v.depth(json.depth, 'depth'),
