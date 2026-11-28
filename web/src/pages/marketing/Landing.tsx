@@ -300,19 +300,18 @@ function PlanPreview() {
   );
 }
 
-/** The split drawn like a route on a painted map: two lanes leave together, part at 08:10 and meet at 10:05. */
+/** The split drawn like a route on a palace map: two lanes leave together, part at 08:10 and meet at 10:05. */
 function SplitDiagram() {
-  const ink = '#2a1d15';
-  const muted = '#5c4636';
-  const hirmichi = '#9b2f1f';
-  const indigo = '#2b3170';
-  const gold = '#c39436';
+  const ink = '#2a2420';
+  const muted = '#5e554c';
+  const hirmichi = '#7b2433';
+  const indigo = '#3d4a74';
+  const gold = '#a88446';
   const label = { fontFamily: 'Cardo, Georgia, serif' };
   const stop = (x: number, y: number, r: number) => (
     <g>
-      <circle cx={x} cy={y} r={r + 3} fill="#e6c36f" stroke="#86611d" strokeWidth="1" />
-      <circle cx={x} cy={y} r={r} fill="#c8432a" />
-      <circle cx={x} cy={y} r={r / 2.6} fill="#d9a12b" />
+      <circle cx={x} cy={y} r={r + 2} fill="#ffffff" stroke={gold} strokeWidth="1.2" />
+      <circle cx={x} cy={y} r={r / 2.2} fill={gold} />
     </g>
   );
   /** A chhatri: the domed pavilion that marks a fort or a haveli on old maps. */
@@ -328,13 +327,12 @@ function SplitDiagram() {
   );
   return (
     <svg className="split-diagram" viewBox="0 0 420 270" role="img" aria-label="The family leaves together, splits into two lanes at 8:10, and regroups at 10:05">
-      <rect x="1" y="1" width="418" height="268" fill="#fcf6e9" stroke="#b99766" />
-      <rect x="7" y="7" width="406" height="256" fill="none" stroke={gold} strokeWidth="1.5" />
-      <rect x="11" y="11" width="398" height="248" fill="none" stroke={hirmichi} strokeWidth="0.75" />
+      <rect x="0.5" y="0.5" width="419" height="269" fill="#ffffff" stroke="#e6ddcd" />
+      <rect x="6.5" y="6.5" width="407" height="257" fill="none" stroke={gold} strokeOpacity="0.45" strokeWidth="0.8" />
       <g transform="translate(96 30) scale(0.7)">{chhatri(0, 60, hirmichi)}</g>
       <g transform="translate(96 208) scale(0.7)">{chhatri(0, 60, indigo)}</g>
-      <path d="M40 140 H120 C160 140 160 80 200 80 H260 C300 80 300 140 340 140 H380" fill="none" stroke={hirmichi} strokeWidth="4" strokeLinecap="round" />
-      <path d="M120 140 C160 140 160 200 200 200 H260 C300 200 300 140 340 140" fill="none" stroke={indigo} strokeWidth="4" strokeLinecap="round" strokeDasharray="1 9" />
+      <path d="M40 140 H120 C160 140 160 80 200 80 H260 C300 80 300 140 340 140 H380" fill="none" stroke={hirmichi} strokeWidth="2.5" strokeLinecap="round" />
+      <path d="M120 140 C160 140 160 200 200 200 H260 C300 200 300 140 340 140" fill="none" stroke={indigo} strokeWidth="2.5" strokeLinecap="round" strokeDasharray="1 7" />
       {stop(40, 140, 7)}
       {stop(120, 140, 5)}
       {stop(340, 140, 5)}

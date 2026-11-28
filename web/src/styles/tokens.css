@@ -1,13 +1,11 @@
 /*
- * Design tokens: the palette of a Rajasthani painted folio.
+ * Design tokens: an Udaipur palace in white marble.
  *
- * Surfaces are wasli, the layered handmade paper miniatures are painted on.
- * Colour comes from the mineral pigments of the Mewar and Bundi ateliers:
- * hirmichi (red ochre), sindoor, peori (Indian yellow), shell gold, lapis,
- * malachite, lotus pink, and the indigo and madder of Ajrakh. Every colour
- * still carries meaning: one pigment per traveller, indigo for a split,
- * malachite for rest, peori for a warning, lapis for information.
- * Text always sits on paper in lamp-black ink for contrast.
+ * The page is lime-washed marble, warm white rather than paper yellow. Ornament
+ * is one fine line of antique gold, as in the inlay and jaali of the City
+ * Palace. One royal colour, Mewar maroon, marks the single most important
+ * action on a screen. Everything else is ink on white. Traveller and category
+ * colours stay, softened to quiet washes, because they carry meaning.
  */
 
 @font-face {
@@ -61,78 +59,78 @@
 }
 
 :root {
-  /* Pigments */
-  --ink: #2a1d15;
-  --hirmichi: #9b2f1f;
-  --hirmichi-deep: #7e2416;
-  --sindoor: #c8432a;
-  --peori: #d9a12b;
-  --gold: #c39436;
-  --gold-light: #e6c36f;
-  --gold-deep: #86611d;
-  --lapis: #24407a;
-  --indigo: #1c2650;
-  --malachite: #2e6a4f;
-  --lotus: #c7566b;
-  --turquoise: #1f6f6f;
-  --madder: #8e2a20;
+  /* Ink, gold and the one royal colour */
+  --ink: #2a2420;
+  --hirmichi: #7b2433;       /* Mewar maroon: primary actions and emphasis */
+  --hirmichi-deep: #5f1a27;
+  --sindoor: #9a3a3f;
+  --peori: #b8924f;
+  --gold: #a88446;           /* antique gold: hairlines and small ornaments */
+  --gold-light: #d8c596;
+  --gold-deep: #7d6130;
+  --lapis: #3d5578;          /* lake blue, for links and information */
+  --indigo: #2f3b52;
+  --malachite: #4d6b57;
+  --lotus: #a0596a;
+  --turquoise: #47706f;
+  --madder: #7b2433;
 
-  /* Paper */
-  --background: #f4e9d2;
-  --surface: #fcf6e9;
-  --surface-secondary: #f0e3c8;
-  --surface-muted: #e9d9b9;
-  --text-primary: #2a1d15;
-  --text-secondary: #5c4636;
-  --text-muted: #6f5848;
-  --border-subtle: #dcc6a0;
-  --border-strong: #b99766;
+  /* Marble */
+  --background: #faf7f1;
+  --surface: #ffffff;
+  --surface-secondary: #f5f0e6;
+  --surface-muted: #ece5d7;
+  --text-primary: #2a2420;
+  --text-secondary: #5e554c;
+  --text-muted: #73695f;
+  --border-subtle: #ebe4d7;
+  --border-strong: #d6c9b2;
 
-  /* Accent: hirmichi. Cream text on it is 7:1; focus is lapis. */
-  --accent-primary: #9b2f1f;
-  --accent-hover: #7e2416;
-  --accent-soft: #f3d9cc;
-  --accent-ink: #8a2a1b;
-  --focus-ring: #24407a;
+  /* Accent: maroon. White text on it is 11:1; focus is gold-deep. */
+  --accent-primary: #7b2433;
+  --accent-hover: #5f1a27;
+  --accent-soft: #f5e9ea;
+  --accent-ink: #7b2433;
+  --focus-ring: #7d6130;
 
-  /* Tints of the pigments, for fills behind dark text */
-  --blush: #f4d9dd;
-  --dusty-rose: #e9bcc4;
-  --lavender: #e1e2f0;
-  --powder-blue: #dde4f1;
-  --sage: #dcebdf;
-  --peach: #f3dccb;
-  --butter: #f7e6be;
-  --mauve: #e4d3dc;
-  --coral: #f3d2c8;
+  /* Quiet washes behind dark text */
+  --blush: #f6ecee;
+  --dusty-rose: #eedcdf;
+  --lavender: #eeedf4;
+  --powder-blue: #ebf0f5;
+  --sage: #ebf1ec;
+  --peach: #f7eee6;
+  --butter: #f7f0df;
+  --mauve: #f1e9ee;
+  --coral: #f6e9e5;
 
   /* Semantic states */
-  --success: #2e6a4f;
+  --success: #3f6a52;
   --success-soft: var(--sage);
-  --warning: #7a5410;
+  --warning: #7a5a1c;
   --warning-soft: var(--butter);
-  --error: #8a2a1b;
+  --error: #7b2433;
   --error-soft: var(--coral);
-  --info: #24407a;
+  --info: #3d5578;
   --info-soft: var(--powder-blue);
-  --split: #2b3170;
+  --split: #3d4a74;
   --split-soft: var(--lavender);
 
-  /* Traveller identity: one pigment each, assigned in order */
-  --member-1: #dde4f1;
-  --member-2: #dcebdf;
-  --member-3: #f7e6be;
-  --member-4: #f4d9dd;
-  --member-5: #d6ebe8;
-  --member-6: #f3dccb;
-  --member-ink-1: #24407a;
-  --member-ink-2: #2e6a4f;
-  --member-ink-3: #7a5410;
-  --member-ink-4: #8e2f45;
-  --member-ink-5: #1f6f6f;
-  --member-ink-6: #8a3a1f;
+  /* Traveller identity: one soft wash and one ink each, assigned in order */
+  --member-1: #e8eef5;
+  --member-2: #e7f0e9;
+  --member-3: #f5eedb;
+  --member-4: #f4e7ea;
+  --member-5: #e4f0ef;
+  --member-6: #f5eae1;
+  --member-ink-1: #34507a;
+  --member-ink-2: #3f6a52;
+  --member-ink-3: #7a5a1c;
+  --member-ink-4: #84384c;
+  --member-ink-5: #2f6766;
+  --member-ink-6: #8a4a2a;
 
-  /* Typography: Cardo for the calligrapher's titles, Crimson Text for reading */
+  /* Typography: Cardo for titles, Crimson Text for reading */
   --font-display: 'Cardo', 'Crimson Text', Georgia, 'Times New Roman', serif;
   --font-sans: 'Crimson Text', 'Cardo', Georgia, 'Nirmala UI', 'Noto Serif Devanagari', serif;
   --font-hindi: 'Nirmala UI', 'Noto Serif Devanagari', 'Mangal', 'Kohinoor Devanagari', serif;
@@ -155,15 +153,15 @@
   --space-7: 48px;
   --space-8: 64px;
 
-  /* Shape: paper is cut square; only arches are curved */
-  --radius-sm: 2px;
-  --radius-md: 3px;
-  --radius-lg: 3px;
-  --radius-xl: 4px;
-  --shadow-soft: 0 1px 0 rgba(134, 97, 29, 0.18), 0 8px 18px -14px rgba(60, 30, 10, 0.45);
+  /* Shape: cut marble, crisp corners; only arches curve */
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --radius-lg: 4px;
+  --radius-xl: 6px;
+  --shadow-soft: 0 1px 2px rgba(60, 44, 28, 0.05), 0 12px 32px -20px rgba(60, 44, 28, 0.28);
 
-  /* Jadwal: the ruled frame painted round a miniature (ink, gold, ink) */
-  --jadwal: inset 0 0 0 1px var(--surface), inset 0 0 0 4px var(--surface), inset 0 0 0 5px rgba(195, 148, 54, 0.7);
+  /* Inlay: one fine gold line set just inside the edge */
+  --jadwal: inset 0 0 0 5px var(--surface), inset 0 0 0 6px rgba(168, 132, 70, 0.4);
 
   /* Controls */
   --control-height: 42px;

@@ -1,11 +1,17 @@
 /*
- * Heritage layer: dresses every component in the folio look of the theme pack
- * (public/raahgir-theme/theme.css). Loaded last, so it decides the final look;
- * layout and behaviour stay in the other files.
+ * Royal layer: gives every component the look of an Udaipur palace in white
+ * marble (public/raahgir-theme/theme.css). Loaded last, so it decides the final
+ * look; layout and behaviour stay in the other files.
+ *
+ * Rules of the look:
+ *   - warm white everywhere; sections alternate between marble and white
+ *   - ink for text, one fine line of antique gold for ornament
+ *   - Mewar maroon only for the main action and a few emphases
+ *   - arches (mehrab) only where a palace would have them: the hero and the steps
  */
 
 /* ==========================================================================================
- * Type: Cardo for titles, as a calligrapher would letter them; Crimson Text to read
+ * Type
  * ======================================================================================== */
 
 h1,
@@ -41,7 +47,7 @@ h2 em,
 
 a {
   color: var(--lapis);
-  text-decoration-color: rgba(36, 64, 122, 0.4);
+  text-decoration-color: rgba(61, 85, 120, 0.35);
   text-underline-offset: 3px;
 }
 a:hover {
@@ -49,30 +55,31 @@ a:hover {
 }
 
 ::selection {
-  background: rgba(217, 161, 43, 0.35);
+  background: rgba(216, 197, 150, 0.45);
 }
 
-/* Eyebrows: small capitals with a lotus bud, like a chapter heading in a pothi */
+/* Eyebrows: spaced small capitals in gold, led by a small lozenge */
 .eyebrow,
 .page-intro__eyebrow {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   font-family: var(--font-display);
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 700;
   font-variant: small-caps;
   text-transform: lowercase;
-  letter-spacing: 0.14em;
-  color: var(--hirmichi);
+  letter-spacing: 0.18em;
+  color: var(--gold-deep);
 }
 .eyebrow::before,
 .page-intro__eyebrow::before {
   content: '';
-  width: 18px;
-  height: 18px;
+  width: 6px;
+  height: 6px;
   flex: none;
-  background: url('/raahgir-theme/assets/phool.svg') center / contain no-repeat;
+  border: 1px solid var(--gold);
+  transform: rotate(45deg);
 }
 
 .meta,
@@ -94,7 +101,7 @@ td {
  * ======================================================================================== */
 
 .button {
-  border-radius: 2px;
+  border-radius: 3px;
   font-size: 16px;
   font-weight: 600;
   letter-spacing: 0.01em;
@@ -102,35 +109,32 @@ td {
 .button--sm {
   font-size: 15px;
 }
-/* Primary: an enamel plaque, hirmichi with a gold rule set just inside */
 .button--primary {
   background: var(--hirmichi);
-  color: #fbf3e2;
-  box-shadow: inset 0 0 0 2px var(--hirmichi), inset 0 0 0 3px var(--gold-light), 0 2px 0 var(--hirmichi-deep);
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(95, 26, 39, 0.25);
 }
 .button--primary:hover:not(:disabled) {
   background: var(--hirmichi-deep);
-  box-shadow: inset 0 0 0 2px var(--hirmichi-deep), inset 0 0 0 3px var(--gold-light), 0 2px 0 #5e1a0f;
 }
 .button--primary:active:not(:disabled) {
   transform: translateY(1px);
-  box-shadow: inset 0 0 0 2px var(--hirmichi-deep), inset 0 0 0 3px var(--gold-light);
 }
 .button--secondary {
   background: var(--surface);
   border-color: var(--border-strong);
   color: var(--ink);
-  box-shadow: inset 0 0 0 2px var(--surface), inset 0 0 0 3px rgba(195, 148, 54, 0.45);
+  box-shadow: none;
 }
 .button--secondary:hover:not(:disabled) {
-  background: #f6ead2;
-  border-color: var(--gold-deep);
+  background: var(--surface);
+  border-color: var(--gold);
 }
 .button--tertiary {
   color: var(--hirmichi);
 }
 .button--tertiary:hover:not(:disabled) {
-  background: rgba(155, 47, 31, 0.08);
+  background: var(--accent-soft);
 }
 
 .field__label {
@@ -140,24 +144,24 @@ td {
   color: var(--ink);
 }
 .input {
-  background: #fffbf2;
+  background: var(--surface);
   border: 1px solid var(--border-strong);
-  border-radius: 2px;
-  box-shadow: inset 0 1px 2px rgba(90, 60, 20, 0.08);
+  border-radius: 3px;
+  box-shadow: none;
 }
 .input:hover {
-  border-color: var(--gold-deep);
+  border-color: var(--gold);
 }
 .input:focus-visible {
-  border-color: var(--lapis);
-  box-shadow: 0 0 0 3px rgba(36, 64, 122, 0.18);
+  border-color: var(--gold-deep);
+  box-shadow: 0 0 0 3px rgba(168, 132, 70, 0.2);
 }
 select.input {
   appearance: none;
   padding-right: 34px;
   background:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 4l4 4 4-4' fill='none' stroke='%239b2f1f' stroke-width='1.6'/%3E%3C/svg%3E") right 12px center / 12px no-repeat,
-    #fffbf2;
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 4l4 4 4-4' fill='none' stroke='%237d6130' stroke-width='1.4'/%3E%3C/svg%3E") right 12px center / 12px no-repeat,
+    var(--surface);
 }
 .checkbox input,
 input[type='checkbox'],
@@ -167,23 +171,22 @@ input[type='radio'] {
 
 .segmented {
   background: var(--surface-secondary);
-  border: 1px solid var(--border-strong);
-  border-radius: 2px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 3px;
 }
 .segmented__option {
-  border-radius: 1px;
+  border-radius: 2px;
   color: var(--text-secondary);
   font-weight: 600;
 }
 .segmented__option[aria-checked='true'] {
-  background: var(--hirmichi);
-  color: #fbf3e2;
-  box-shadow: inset 0 0 0 1px var(--hirmichi), inset 0 0 0 2px var(--gold-light);
+  background: var(--surface);
+  color: var(--hirmichi);
+  box-shadow: 0 0 0 1px var(--gold-light), 0 1px 2px rgba(60, 44, 28, 0.08);
 }
 
-/* Tabs: an underline in gold with a sindoor mark under the active tab */
 .tabs {
-  border-bottom: 1px solid var(--border-strong);
+  border-bottom: 1px solid var(--border-subtle);
 }
 .tabs__tab {
   font-family: var(--font-display);
@@ -195,7 +198,7 @@ input[type='radio'] {
   border-bottom-color: var(--hirmichi) !important;
 }
 
-/* Planner steps: numbered medallions joined by a gold thread */
+/* Planner steps: numbers in fine gold rings */
 .steps {
   gap: var(--space-3);
 }
@@ -213,93 +216,90 @@ input[type='radio'] {
 .steps__item[aria-current='step'] {
   background: transparent;
   color: var(--hirmichi);
-  box-shadow: inset 0 -2px 0 var(--peori);
+  box-shadow: inset 0 -2px 0 var(--gold);
 }
 .steps__number {
   width: 26px;
   height: 26px;
-  border: 1px solid var(--gold-deep);
+  border: 1px solid var(--gold-light);
   background: var(--surface);
-  box-shadow: inset 0 0 0 2px var(--surface), inset 0 0 0 3px var(--gold-light);
+  box-shadow: none;
   font-size: 13px;
   color: var(--ink);
 }
 .steps__item[aria-current='step'] .steps__number {
   background: var(--hirmichi);
-  border-color: var(--hirmichi-deep);
-  color: #fbf3e2;
-  box-shadow: inset 0 0 0 2px var(--hirmichi), inset 0 0 0 3px var(--gold-light);
+  border-color: var(--hirmichi);
+  color: #fff;
 }
 
-/* Feeling tags: like / not for them */
 .tag {
-  border-radius: 2px;
+  border-radius: 999px;
   border-color: var(--border-strong);
   background: var(--surface);
 }
 .tag--like {
   background: var(--sage);
-  border-color: var(--malachite);
+  border-color: #b9cfbf;
   color: var(--malachite);
 }
 .tag--dislike {
   background: var(--coral);
-  border-color: var(--hirmichi);
+  border-color: #dcbcbf;
   color: var(--hirmichi);
 }
 
 /* ==========================================================================================
- * Small pieces: badges, member chips, meters, notices, avatars
+ * Small pieces
  * ======================================================================================== */
 
 .badge {
-  border-radius: 2px;
+  border-radius: 999px;
   font-size: 13px;
   letter-spacing: 0.02em;
-  border: 1px solid rgba(42, 29, 21, 0.12);
+  border: 1px solid rgba(42, 36, 32, 0.08);
 }
 .badge--accent {
   background: var(--hirmichi);
-  color: #fbf3e2;
+  color: #fff;
   border-color: var(--hirmichi);
 }
 
 .member-chip {
-  border-radius: 2px;
+  border-radius: 999px;
   font-weight: 600;
-  font-size: 14px;
-  border: 1px solid rgba(42, 29, 21, 0.14);
-  box-shadow: inset 0 -2px 0 rgba(42, 29, 21, 0.08);
+  font-size: 13.5px;
+  border: 1px solid rgba(42, 36, 32, 0.08);
+  box-shadow: none;
 }
 
 .meter {
-  border-radius: 0;
-  background: repeating-linear-gradient(90deg, rgba(185, 151, 102, 0.35) 0 2px, transparent 2px 6px), var(--surface-secondary);
+  border-radius: 999px;
+  background: var(--surface-muted);
 }
 .meter__fill {
-  border-radius: 0;
+  border-radius: 999px;
 }
 
-/* Notices: a slip of paper pinned in, ruled down its edge in the pigment of its meaning */
 .notice {
-  border-radius: 2px;
-  background: #fffbf2;
+  border-radius: 3px;
+  background: var(--surface);
   border: 1px solid var(--border-subtle);
-  border-left: 4px solid currentColor;
-  box-shadow: var(--jadwal);
+  border-left: 3px solid currentColor;
+  box-shadow: none;
 }
 .notice--info {
-  background: #fffbf2;
+  background: var(--surface);
   color: var(--lapis);
 }
 .notice--success {
-  background: #f4f8ef;
+  background: #f7faf7;
 }
 .notice--warning {
-  background: #fdf6e2;
+  background: #fcf9f0;
 }
 .notice--error {
-  background: #fcf0ea;
+  background: #fcf6f5;
 }
 .notice a {
   color: inherit;
@@ -307,8 +307,8 @@ input[type='radio'] {
 }
 
 .avatar {
-  border-color: var(--gold-light);
-  box-shadow: 0 0 0 1px var(--gold-deep);
+  border-color: var(--surface);
+  box-shadow: 0 0 0 1px var(--gold-light);
   font-family: var(--font-display);
 }
 
@@ -317,82 +317,61 @@ input[type='radio'] {
  * ======================================================================================== */
 
 .panel {
-  border-radius: 3px;
+  border-radius: 4px;
 }
 .panel__heading h2,
 .panel h2 {
   font-size: 24px;
 }
+.panel.rg-card:hover,
+.block.rg-card:hover,
+.fit.rg-card:hover {
+  border-color: var(--rg-border);
+}
 
 .page-intro h1 {
   font-size: clamp(32px, 3.4vw, 44px);
 }
-.page-intro--hero {
-  border: 1px solid var(--border-strong);
-  border-radius: 3px;
-  box-shadow: inset 0 0 0 5px #efe0c2, inset 0 0 0 6px rgba(195, 148, 54, 0.7);
-}
+.page-intro--hero,
 .page-intro--hero.rg-hero {
-  padding: calc(var(--space-7) + 8px) var(--space-6);
-  background: #8e2c1d url('/raahgir-theme/assets/jaal-royal.svg') 0 0 / 115px 465px;
-  border: 1px solid #6e4a1c;
-  box-shadow: inset 0 0 0 1px rgba(42, 29, 21, 0.5);
-}
-.page-intro--hero.rg-hero--compact {
-  padding-bottom: calc(var(--space-7) + 8px);
-}
-.page-intro--hero.rg-hero::before {
-  height: 20px;
-  background-size: 40px 20px;
-}
-.page-intro--hero.rg-hero::after {
-  height: 20px;
-  background: url('/raahgir-theme/assets/hashiya.svg') left center / 40px 20px repeat-x;
+  padding: var(--space-7) var(--space-6);
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  box-shadow: var(--jadwal);
 }
 .page-intro--hero .page-intro__text {
   max-width: 640px;
-  padding: var(--space-6);
-  color: var(--ink);
-  background: var(--surface);
-  border: 1px solid #6e4a1c;
-  box-shadow:
-    inset 0 0 0 5px var(--surface), inset 0 0 0 6px var(--gold), inset 0 0 0 8px var(--surface), inset 0 0 0 9px var(--hirmichi),
-    0 0 0 4px rgba(42, 29, 21, 0.35), 0 24px 40px -22px rgba(0, 0, 0, 0.8);
 }
 
 .app-heading h1 {
   font-size: clamp(30px, 3vw, 40px);
 }
 
-/* Section titles in the app: the creeper sits close under the heading */
-.panel__heading .rg-section-title {
-  padding-bottom: 22px;
-}
-
 .stat__value {
   color: var(--hirmichi);
 }
 
-/* Tables: ruled like a bahi-khata ledger, red lines on cream */
+/* Tables: ink on white, gold under the header */
 .table th {
   font-family: var(--font-display);
   font-weight: 700;
   color: var(--ink);
-  background: #f0e2c4;
-  border-bottom: 2px solid var(--hirmichi) !important;
+  background: var(--surface-secondary);
+  border-bottom: 1px solid var(--gold-light) !important;
 }
 .table td,
 .table tbody th {
-  border-bottom: 1px solid rgba(155, 47, 31, 0.18) !important;
+  border-bottom: 1px solid var(--border-subtle) !important;
 }
 .compare__us {
-  background: rgba(217, 161, 43, 0.14) !important;
+  background: rgba(123, 36, 51, 0.035) !important;
   color: var(--hirmichi) !important;
   font-weight: 700;
 }
 .compare thead .compare__us {
-  background: var(--hirmichi) !important;
-  color: #fbf3e2 !important;
+  background: var(--accent-soft) !important;
+  color: var(--hirmichi) !important;
 }
 
 .empty.rg-card,
@@ -404,29 +383,15 @@ input[type='radio'] {
  * Marketing site
  * ======================================================================================== */
 
-/* Header: paper, a leheriya stripe on top, gota-patti hanging from its lower edge */
+/* Header: white marble, one gold hairline below */
 .site-header {
-  background: rgba(246, 236, 214, 0.96);
-  backdrop-filter: blur(6px);
-  border-bottom: 1px solid var(--gold);
-  box-shadow: 0 1px 0 var(--hirmichi);
-}
-.site-header::before {
-  content: '';
-  display: block;
-  height: 6px;
-  background: url('/raahgir-theme/assets/leheriya.svg') 0 0 / 40px 40px;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--border-subtle);
+  box-shadow: none;
 }
 .site-header .print-band {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 100%;
-  height: 17px;
-  margin-top: 1px;
-  opacity: 1;
-  background: url('/raahgir-theme/assets/gota.svg') left top / 24px 17px repeat-x;
-  pointer-events: none;
+  display: none;
 }
 .site-header__inner {
   min-height: 68px;
@@ -436,13 +401,13 @@ input[type='radio'] {
   font-weight: 700;
   font-size: 16px;
   color: var(--ink);
-  border-radius: 2px;
+  border-radius: 0;
 }
 .site-nav__link:hover,
 .site-nav__link[aria-current='page'] {
   background: transparent;
   color: var(--hirmichi);
-  box-shadow: inset 0 -2px 0 var(--peori);
+  box-shadow: inset 0 -1px 0 var(--gold);
 }
 
 .wordmark {
@@ -455,93 +420,92 @@ input[type='radio'] {
 .wordmark__hindi {
   font-size: 16px;
   font-weight: 600;
-  color: var(--hirmichi);
+  color: var(--gold-deep);
 }
 
-/* Hero: a length of royal ogee jaal; the words sit in a cream mehrab, the plan in a jharokha.
+/* Hero: a white marble niche on a marble court, with the faintest jaali at its edges.
  *
- * Every size in the hero is a multiple of --u, a unit that follows the screen: it is the
- * smaller of (width / 1600) and (height below the header / 830), kept between 0.6px and
- * 1.15px. So the whole hero scales as one piece and fits any screen, from a 1366x657
- * laptop to a large monitor; text never drops below a readable floor. */
+ * Every size in the landing hero is a multiple of --u, a unit that follows the screen:
+ * the smaller of (width / 1600) and (height below the header / 830), kept between 0.6px
+ * and 1.15px. So the whole hero scales as one piece and fits any screen; text never drops
+ * below a readable floor. */
 .hero {
-  --header-h: 75px;
+  --header-h: 69px;
   --u: clamp(0.6px, min(0.0625vw, calc((100svh - var(--header-h)) / 830)), 1.15px);
 }
 .hero.rg-ground {
   padding: 28px var(--space-5) 40px;
+  border-bottom: 1px solid var(--border-subtle);
 }
-/* The landing hero fills the screen below the header; its panels sit in the middle */
+.hero.rg-ground::before,
+.hero.rg-ground::after {
+  display: none;
+}
+.hero.rg-ground--jaal {
+  background:
+    radial-gradient(ellipse 62% 70% at 50% 50%, var(--background) 40%, rgba(250, 247, 241, 0) 100%),
+    linear-gradient(rgba(250, 247, 241, 0.55), rgba(250, 247, 241, 0.55)),
+    url('/raahgir-theme/assets/marble-jaali.svg') center / 72px 72px,
+    var(--background);
+}
 .hero.rg-ground:not(.hero--compact) {
-  padding: calc(56 * var(--u)) var(--space-5) calc(72 * var(--u));
+  padding: calc(56 * var(--u)) var(--space-5) calc(64 * var(--u));
   min-height: calc(100svh - var(--header-h));
   display: grid;
   align-content: center;
 }
 .hero.rg-ground:not(.hero--compact) .hero__inner {
   max-width: max(1080px, calc(1240 * var(--u)));
-  gap: calc(48 * var(--u));
-}
-.hero.rg-ground::before {
-  display: none; /* the header's gota-patti already edges the top */
+  gap: calc(56 * var(--u));
 }
 .hero__copy.rg-mehrab {
+  position: relative;
   align-items: center;
   text-align: center;
   gap: calc(14 * var(--u));
-  padding: calc(116 * var(--u)) calc(46 * var(--u)) calc(36 * var(--u));
+  padding: calc(96 * var(--u)) calc(48 * var(--u)) calc(40 * var(--u));
   color: var(--ink);
-  background:
-    url('/raahgir-theme/assets/konia-bl.svg') 8px calc(100% - 8px) / 40px no-repeat,
-    url('/raahgir-theme/assets/konia-br.svg') calc(100% - 8px) calc(100% - 8px) / 40px no-repeat,
-    var(--surface);
-  border: 1px solid #6e4a1c;
+  background: var(--surface);
+  border: 1px solid var(--gold-light);
   box-shadow:
-    inset 0 0 0 6px var(--surface), inset 0 0 0 7px var(--gold), inset 0 0 0 9px var(--surface), inset 0 0 0 10px var(--hirmichi),
-    0 0 0 5px rgba(42, 29, 21, 0.35), 0 30px 50px -24px rgba(0, 0, 0, 0.7);
-  position: relative;
+    inset 0 0 0 7px var(--surface), inset 0 0 0 8px rgba(168, 132, 70, 0.35),
+    0 30px 60px -36px rgba(60, 44, 28, 0.35);
 }
-/* a lotus medallion hangs at the crown of the arch */
+/* a single gold lozenge at the crown of the arch */
 .hero__copy.rg-mehrab::before {
   content: '';
   position: absolute;
-  top: calc(24 * var(--u));
+  top: calc(40 * var(--u));
   left: 50%;
-  width: calc(56 * var(--u));
-  height: calc(56 * var(--u));
-  transform: translateX(-50%);
-  background: url('/raahgir-theme/assets/rosette.svg') center / contain no-repeat;
+  width: calc(12 * var(--u));
+  height: calc(12 * var(--u));
+  border: 1px solid var(--gold);
+  transform: translateX(-50%) rotate(45deg);
 }
 .hero__copy .hero__actions {
   justify-content: center;
 }
-/* Pricing and agency pages: the same jaal, the words on a framed cartouche */
+/* Pricing and agency pages: the words on a white panel with the gold inlay line */
 .hero.rg-ground .hero__inner--single {
   padding: var(--space-7) var(--space-7) var(--space-6);
   color: var(--ink);
-  background:
-    url('/raahgir-theme/assets/konia-tl.svg') 8px 8px / 40px no-repeat,
-    url('/raahgir-theme/assets/konia-tr.svg') calc(100% - 8px) 8px / 40px no-repeat,
-    url('/raahgir-theme/assets/konia-bl.svg') 8px calc(100% - 8px) / 40px no-repeat,
-    url('/raahgir-theme/assets/konia-br.svg') calc(100% - 8px) calc(100% - 8px) / 40px no-repeat,
-    var(--surface);
-  border: 1px solid #6e4a1c;
-  box-shadow:
-    inset 0 0 0 6px var(--surface), inset 0 0 0 7px var(--gold), inset 0 0 0 9px var(--surface), inset 0 0 0 10px var(--hirmichi),
-    0 0 0 5px rgba(42, 29, 21, 0.35), 0 30px 50px -24px rgba(0, 0, 0, 0.7);
+  background: var(--surface);
+  border: 1px solid var(--gold-light);
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 7px var(--surface), inset 0 0 0 8px rgba(168, 132, 70, 0.35), var(--shadow-soft);
 }
 .hero--compact.rg-ground {
-  padding-bottom: 72px;
+  padding-bottom: 56px;
 }
 .hero h1 {
-  font-size: max(28px, calc(58 * var(--u)));
-  line-height: 1.05;
+  font-size: max(28px, calc(56 * var(--u)));
+  line-height: 1.06;
   font-weight: 400;
   letter-spacing: -0.005em;
 }
 .hero__lead {
   font-size: max(15px, calc(19 * var(--u)));
-  line-height: 1.45;
+  line-height: 1.5;
   color: var(--text-secondary);
 }
 .hero__cta {
@@ -550,9 +514,9 @@ input[type='radio'] {
   font-size: max(15px, calc(17 * var(--u)));
 }
 .hero .meta {
-  color: var(--text-secondary);
+  color: var(--text-muted);
 }
-/* Pricing and agency heroes keep their fixed sizes; only the landing hero follows the screen */
+/* Pricing and agency heroes keep fixed sizes; only the landing hero follows the screen */
 .hero--compact h1 {
   font-size: clamp(30px, 2.9vw, 44px);
 }
@@ -565,27 +529,21 @@ input[type='radio'] {
   font-size: 16px;
 }
 
-/* The plan preview sits in a jharokha: arch above, painted corners */
+/* The plan preview: a white card with the gold inlay line */
 .plan-preview {
   transform: none;
   gap: calc(12 * var(--u));
   padding: calc(28 * var(--u)) var(--space-4) calc(20 * var(--u));
-  margin-top: calc(60 * var(--u));
   color: var(--ink);
-  box-shadow: var(--jadwal), 0 0 0 5px rgba(42, 29, 21, 0.35), 0 30px 50px -24px rgba(0, 0, 0, 0.7);
+  border: 1px solid var(--border-subtle);
+  box-shadow: inset 0 0 0 6px var(--surface), inset 0 0 0 7px rgba(168, 132, 70, 0.3), 0 30px 60px -36px rgba(60, 44, 28, 0.35);
 }
 .plan-preview:hover {
   transform: none;
 }
-.hero .plan-preview.rg-folio {
+.hero .plan-preview {
   padding-left: calc(28 * var(--u));
   padding-right: calc(28 * var(--u));
-  background-size: calc(34 * var(--u)) calc(34 * var(--u));
-  background-position: 5px 5px, calc(100% - 5px) 5px, 5px calc(100% - 5px), calc(100% - 5px) calc(100% - 5px);
-}
-.hero .plan-preview.rg-arch::before {
-  width: min(calc(290 * var(--u)), 70%);
-  height: calc(62 * var(--u));
 }
 .hero .plan-preview__row {
   gap: calc(12 * var(--u));
@@ -604,7 +562,7 @@ input[type='radio'] {
 }
 .hero .plan-preview .rg-chip,
 .hero .plan-preview .member-chip {
-  font-size: max(12.5px, calc(14 * var(--u)));
+  font-size: max(12.5px, calc(13.5 * var(--u)));
 }
 .hero .plan-preview__row time {
   padding-top: calc(8 * var(--u));
@@ -619,148 +577,71 @@ input[type='radio'] {
   color: var(--hirmichi);
 }
 .plan-preview__lane {
-  border-radius: 2px;
+  border-radius: 3px;
   border-color: var(--border-subtle);
-  background: #fffbf2;
+  border-left-width: 3px;
+  background: var(--rg-surface-warm);
 }
 .plan-preview__lane--side {
-  background: #e8e7f2 url('/raahgir-theme/assets/jaali.svg') 0 0 / 48px 48px;
-  border-left-color: var(--split);
+  background: var(--lavender);
+  border-left-color: #8d95b8;
 }
 .plan-preview__lane--rest {
-  background: #e8f0e3;
-  border-left-color: var(--malachite);
+  background: var(--sage);
+  border-left-color: #8fac98;
 }
 .plan-preview__fit {
-  border-top: 1px solid var(--gold);
+  border-top: 1px solid var(--border-subtle);
 }
+
+/* ---- Sections ------------------------------------------------------------------------- */
 
 .section {
   position: relative;
 }
 .section--band {
-  background: rgba(236, 220, 187, 0.55);
-  border-top: 0;
-  border-bottom: 0;
-}
-/* each tinted band is edged with a creeper, as a manuscript page is ruled off */
-.section--band::before,
-.section--band::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 18px;
-  background: url('/raahgir-theme/assets/hashiya.svg') left center / 36px 18px repeat-x;
-  opacity: 0.95;
-}
-.section--band::before {
-  top: 0;
-}
-.section--band::after {
-  bottom: 0;
+  background: var(--rg-bg-deep);
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
 }
 .section h2 {
   font-size: clamp(28px, 3vw, 40px);
 }
 .section__lead {
   font-size: 19px;
+  color: var(--text-secondary);
 }
-
-/* Words printed straight on the chintz page get a halo of paper, so the flowers never cross a letter */
-.section:not(.rg-ground):not(.cta-band) :is(h2, .section__lead, .eyebrow, .checklist li),
-.app-heading :is(h1, p, .meta),
-.page-intro:not(.page-intro--hero) :is(h1, p),
-.panel__heading :is(h2, p) {
-  text-shadow: 0 0 2px var(--background), 0 0 6px var(--background), 0 0 12px var(--background);
-}
-
-/* ---- Patterned grounds ---------------------------------------------------------------- */
-
 .section.rg-ground {
-  padding-top: calc(var(--space-8) + 20px);
-  padding-bottom: calc(var(--space-8) + 20px);
+  padding-top: var(--space-8);
+  padding-bottom: var(--space-8);
 }
-/* On a ground the title sits in a cartouche; cards and panels go back to ink on paper */
-.rg-ground .rg-section-title {
-  display: table;
-  margin: 0 auto var(--space-6);
-  padding: 22px 40px 44px;
-  text-align: center;
-  color: var(--ink);
-  background: var(--surface);
-  border: 1px solid #6e4a1c;
-  box-shadow:
-    inset 0 0 0 4px var(--surface), inset 0 0 0 5px var(--gold), inset 0 0 0 7px var(--surface), inset 0 0 0 8px var(--hirmichi),
-    0 0 0 4px rgba(42, 29, 21, 0.3), 0 18px 30px -18px rgba(0, 0, 0, 0.6);
-}
-.rg-ground .rg-section-title::after {
-  left: 50%;
-  bottom: 14px;
-  transform: translateX(-50%);
-  width: 188px;
-}
-.rg-ground .faq .rg-section-title {
-  margin-left: 0;
-}
-.rg-ground .rg-card,
-.rg-ground .rg-cartouche {
-  color: var(--ink);
-}
-
-/* Split feature: the Pichwai pond runs along the bottom of the section */
 .section--pond {
-  padding-bottom: 230px;
-  overflow: hidden;
-}
-.section--pond::after {
-  content: '';
-  position: absolute;
-  inset: auto 0 0 0;
-  height: 180px;
-  background: url('/raahgir-theme/assets/pichwai.svg') left bottom / 540px 180px repeat-x;
-  pointer-events: none;
+  padding-bottom: var(--space-8);
 }
 
-/* How it works: tall mehrab niches on the green jaal */
+/* How it works: four white arched niches */
 .steps-grid {
   gap: var(--space-5);
 }
 .step-card.rg-mehrab {
   align-items: center;
   text-align: center;
-  padding: 44px var(--space-5) var(--space-6);
-  border: 1px solid #6e4a1c;
-  box-shadow:
-    inset 0 0 0 5px var(--surface), inset 0 0 0 6px var(--gold), inset 0 0 0 8px var(--surface), inset 0 0 0 9px var(--hirmichi),
-    0 0 0 4px rgba(10, 20, 12, 0.4), 0 24px 40px -22px rgba(0, 0, 0, 0.8);
-}
-.step-card.rg-mehrab::after {
-  display: none; /* no kinari across an arch */
+  padding: 52px var(--space-5) var(--space-6);
+  border: 1px solid var(--gold-light);
+  box-shadow: inset 0 0 0 6px var(--surface), inset 0 0 0 7px rgba(168, 132, 70, 0.28), var(--shadow-soft);
 }
 .step-card.rg-mehrab h3 {
   margin-top: var(--space-2);
 }
-
-/* Agency: the words on a cartouche over the damask, figures in gold-rimmed medallions */
-.rg-ground--damask .agency-band > div:first-child {
-  padding: var(--space-6);
-  color: var(--ink);
-  background: var(--surface);
-  border: 1px solid #6e4a1c;
-  box-shadow:
-    inset 0 0 0 5px var(--surface), inset 0 0 0 6px var(--gold), inset 0 0 0 8px var(--surface), inset 0 0 0 9px var(--hirmichi),
-    0 0 0 4px rgba(42, 29, 21, 0.35), 0 24px 40px -22px rgba(0, 0, 0, 0.8);
-}
-.rg-ground--damask .agency-stats div {
-  display: grid;
-  place-content: center;
-  aspect-ratio: 1;
+.step-card__number {
+  width: 48px;
+  height: 48px;
   border-radius: 50%;
-  padding: var(--space-3);
-  border: 2px solid var(--gold-light);
   background: var(--surface);
-  box-shadow: inset 0 0 0 5px var(--surface), inset 0 0 0 6px var(--hirmichi), 0 0 0 4px rgba(42, 29, 21, 0.35), 0 18px 30px -18px rgba(0, 0, 0, 0.8);
+  border: 1px solid var(--gold);
+  box-shadow: inset 0 0 0 3px var(--surface), inset 0 0 0 4px var(--gold-light);
+  color: var(--hirmichi);
+  font-size: 18px;
 }
 
 /* Six reasons to trust the plan read as two even rows of three */
@@ -770,31 +651,25 @@ input[type='radio'] {
   }
 }
 
-/* How it works: Jaipur blue-pottery medallions with Devanagari numerals */
-.step-card__number {
-  width: 56px;
-  height: 56px;
-  background: url('/raahgir-theme/assets/rosette.svg') center / contain no-repeat;
-  border-radius: 0;
-  color: #1f3f8f;
-  font-size: 20px;
-}
-
-/* Ticks become small lotus buds */
+/* Ticks become small gold lozenges */
 .checklist li {
-  padding-left: 30px;
+  padding-left: 26px;
 }
 .checklist li::before {
-  top: 3px;
-  width: 20px;
-  height: 20px;
+  top: 9px;
+  left: 3px;
+  width: 7px;
+  height: 7px;
   border-radius: 0;
-  background: url('/raahgir-theme/assets/phool.svg') center / contain no-repeat;
+  background: transparent;
+  border: 1px solid var(--gold);
+  transform: rotate(45deg);
 }
 
+/* Agency figures: white tiles with the inlay line */
 .agency-stats div {
-  border-radius: 2px;
-  border-color: var(--border-strong);
+  border-radius: 4px;
+  border: 1px solid var(--border-subtle);
   background: var(--surface);
   box-shadow: var(--jadwal);
 }
@@ -803,30 +678,26 @@ input[type='radio'] {
   font-size: 34px;
 }
 
-/* Pricing: the featured plan wears a leheriya ribbon and a double gold frame */
+/* Pricing: the featured plan is framed in maroon with the gold inlay */
 .price-card {
-  border-radius: 3px;
+  border-radius: 4px;
 }
 .price-card--featured {
-  border: 2px solid var(--hirmichi);
-  box-shadow: inset 0 0 0 4px var(--surface), inset 0 0 0 5px var(--gold), 0 18px 36px -24px rgba(126, 36, 22, 0.7);
+  border: 1px solid var(--hirmichi);
+  box-shadow: inset 0 0 0 5px var(--surface), inset 0 0 0 6px rgba(168, 132, 70, 0.45), 0 24px 48px -30px rgba(95, 26, 39, 0.45);
 }
-/* the ribbon is a strip of hirmichi with leheriya selvedges top and bottom */
 .price-card__ribbon {
-  /* above the card's kinari, which is painted after the card's content */
   z-index: 2;
-  top: -18px;
-  padding: 6px 16px 7px;
-  border-radius: 0;
-  background:
-    linear-gradient(var(--hirmichi), var(--hirmichi)) center / 100% calc(100% - 8px) no-repeat,
-    url('/raahgir-theme/assets/leheriya.svg') 0 0 / 40px 40px;
-  color: #fbf3e2;
+  top: -14px;
+  padding: 4px 14px 5px;
+  border-radius: 999px;
+  background: var(--hirmichi);
+  color: #fff;
   font-family: var(--font-display);
   font-weight: 700;
-  font-size: 14px;
+  font-size: 13px;
   letter-spacing: 0.08em;
-  box-shadow: 0 0 0 1px var(--gold-deep);
+  box-shadow: none;
 }
 .price-card__price span:first-child {
   font-size: 40px;
@@ -839,67 +710,63 @@ input[type='radio'] {
   font-size: 18px;
 }
 .faq__item summary::marker {
-  color: var(--hirmichi);
+  color: var(--gold);
 }
 
-/* Closing call: a plain hirmichi cartouche with a gold frame, set in a field of bandhani */
+/* Closing call: a white panel with a double gold inlay */
 .cta-band__inner.rg-bandhani {
-  border: 0;
-  border-radius: 3px;
-  padding: 72px 96px;
-  background:
-    linear-gradient(var(--hirmichi), var(--hirmichi)) center / calc(100% - 112px) calc(100% - 72px) no-repeat,
-    linear-gradient(var(--gold-light), var(--gold-light)) center / calc(100% - 104px) calc(100% - 64px) no-repeat,
-    linear-gradient(var(--hirmichi-deep), var(--hirmichi-deep)) center / calc(100% - 100px) calc(100% - 60px) no-repeat,
-    url('/raahgir-theme/assets/bandhani.svg') 0 0 / 28px 28px,
-    var(--hirmichi);
-  box-shadow: inset 0 0 0 6px var(--hirmichi), inset 0 0 0 7px var(--gold-light), 0 20px 40px -26px rgba(126, 36, 22, 0.9);
+  padding: 64px 48px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--gold-light);
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 7px var(--surface), inset 0 0 0 8px rgba(168, 132, 70, 0.4), var(--shadow-soft);
 }
-.rg-bandhani h2,
-.rg-bandhani p,
-.rg-bandhani .muted {
-  color: #fbf3e2;
+/* the closing button sits outside the hero, so it gets fixed sizes */
+.cta-band .hero__cta {
+  min-height: 48px;
+  padding: 0 28px;
+  font-size: 17px;
 }
-.rg-bandhani h2 {
-  font-size: clamp(30px, 3.2vw, 44px);
+.cta-band__inner.rg-bandhani h2 {
+  color: var(--ink);
+  font-size: clamp(30px, 3.2vw, 42px);
 }
-.rg-bandhani .button--primary {
-  background: #fbf3e2;
-  color: var(--hirmichi);
-  box-shadow: inset 0 0 0 2px #fbf3e2, inset 0 0 0 3px var(--gold), 0 2px 0 var(--gold-deep);
-}
-.rg-bandhani .button--primary:hover {
-  background: #f3e2bd;
+.cta-band__inner.rg-bandhani p,
+.cta-band__inner.rg-bandhani .muted {
+  color: var(--text-secondary);
 }
 
-/* Footer on Ajrakh cloth */
+/* Footer: warm marble, ink text */
 .site-footer {
-  padding-top: 18px;
+  padding-top: 0;
 }
 .site-footer__inner h3 {
   font-family: var(--font-display);
   font-variant: small-caps;
   text-transform: lowercase;
-  letter-spacing: 0.14em;
-  font-size: 16px;
-  color: var(--gold-light);
+  letter-spacing: 0.16em;
+  font-size: 15px;
+  color: var(--gold-deep);
 }
-.site-footer__inner a:not(.brand),
+.site-footer__inner a:not(.brand) {
+  color: var(--text-secondary);
+}
 .site-footer .wordmark {
-  color: #fbf3e2;
+  color: var(--ink);
 }
 .site-footer .wordmark__hindi {
-  color: var(--gold-light);
+  color: var(--gold-deep);
 }
 .site-footer .muted,
 .site-footer__legal {
-  color: #d9cdb6;
+  color: var(--text-muted);
 }
 .site-footer__legal {
-  border-top: 1px solid rgba(230, 195, 111, 0.35);
+  border-top: 1px solid var(--border-strong);
 }
 .site-footer a:not(.brand):hover {
-  color: var(--gold-light);
+  color: var(--hirmichi);
 }
 
 /* ==========================================================================================
@@ -907,8 +774,9 @@ input[type='radio'] {
  * ======================================================================================== */
 
 .auth__aside {
-  border-left: 1px solid var(--gold);
-  box-shadow: inset 1px 0 0 var(--hirmichi);
+  background: var(--rg-bg-deep);
+  border-left: 1px solid var(--border-subtle);
+  box-shadow: none;
 }
 .auth__card,
 .auth__quote,
@@ -924,100 +792,88 @@ input[type='radio'] {
  * The signed-in app
  * ======================================================================================== */
 
-/* Sidebar: maroon damask, ruled off from the page with gold */
+.app {
+  background: var(--background);
+}
+@media (min-width: 961px) {
+  .app {
+    background: linear-gradient(to right, var(--surface) 264px, var(--background) 264px);
+  }
+}
+
+/* Sidebar: white, ruled off from the page with a gold hairline */
 .sidebar {
-  color: #fbf3e2;
-  background:
-    linear-gradient(rgba(64, 14, 8, 0.62), rgba(64, 14, 8, 0.62)),
-    #6e1d14 url('/raahgir-theme/assets/damask.svg') 0 0 / 120px 120px;
-  border-right: 0;
-  box-shadow: inset -2px 0 0 var(--gold), inset -5px 0 0 #6e1d14, inset -6px 0 0 var(--gold-light);
+  color: var(--ink);
+  background: var(--surface);
+  border-right: 1px solid var(--border-subtle);
+  box-shadow: none;
 }
 .sidebar .wordmark,
 .sidebar__user,
 .sidebar__me,
 .sidebar__me strong {
-  color: #fbf3e2;
-}
-.sidebar .wordmark__hindi {
-  color: var(--gold-light);
+  color: var(--ink);
 }
 .sidebar .field__label,
 .sidebar label {
-  color: var(--gold-light);
-}
-.sidebar .input {
-  color: var(--ink);
+  color: var(--gold-deep);
 }
 .sidebar .meta,
 .sidebar .muted {
-  color: #ecd9b8;
+  color: var(--text-secondary);
 }
 .sidebar__me a,
 .sidebar__me button,
 .sidebar__user button {
-  color: var(--gold-light);
-}
-.sidebar .sidebar__plan,
-.sidebar .sidebar__plan .meta {
   color: var(--text-secondary);
 }
 .sidebar .sidebar__upgrade {
   color: var(--hirmichi);
 }
-.sidebar::before {
-  content: '';
-  display: block;
-  height: 6px;
-  margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) 0;
-  background: url('/raahgir-theme/assets/leheriya.svg') 0 0 / 40px 40px;
-}
 .sidebar__group {
   font-family: var(--font-display);
   font-variant: small-caps;
   text-transform: lowercase;
-  letter-spacing: 0.14em;
-  color: var(--gold-light);
+  letter-spacing: 0.16em;
+  color: var(--gold-deep);
 }
 .sidebar__link {
-  border-radius: 2px;
+  border-radius: 3px;
   font-size: 16.5px;
-  color: #fbf3e2;
-  text-shadow: 0 1px 1px rgba(40, 8, 4, 0.6);
+  color: var(--text-secondary);
+  text-shadow: none;
 }
 .sidebar__link:hover {
-  background: rgba(230, 195, 111, 0.16);
-  color: #fff6e3;
+  background: var(--background);
+  color: var(--ink);
 }
 .sidebar__link[aria-current='page'] {
-  background: var(--surface);
+  background: var(--background);
   color: var(--hirmichi);
-  text-shadow: none;
-  box-shadow: inset 0 0 0 2px var(--surface), inset 0 0 0 3px var(--gold), 0 0 0 1px rgba(40, 8, 4, 0.5);
+  box-shadow: inset 2px 0 0 var(--gold);
 }
 .sidebar__plan {
-  border-radius: 2px;
-  border-color: var(--border-strong);
-  background: var(--surface);
-  box-shadow: var(--jadwal);
+  border-radius: 4px;
+  border: 1px solid var(--border-subtle);
+  background: var(--background);
+  box-shadow: none;
 }
 
 .app__banner,
 .app__banner.notice {
-  border-radius: 2px;
-  background: #fffbf2;
-  border: 1px solid var(--border-strong);
-  border-left: 4px solid var(--lapis);
-  box-shadow: var(--jadwal);
+  border-radius: 3px;
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--lapis);
+  box-shadow: none;
 }
 .app__banner.notice--error {
   border-left-color: var(--hirmichi);
   color: var(--error);
 }
 
-/* Trip tiles on the dashboard: a painted leaf each */
 .trip-tile {
-  border-radius: 3px;
+  border-radius: 4px;
 }
 .trip-tile h3 {
   font-size: 21px;
@@ -1028,7 +884,7 @@ input[type='radio'] {
  * ======================================================================================== */
 
 .fit.rg-card {
-  border-top: 4px solid var(--peori);
+  border-top: 2px solid var(--gold-light);
 }
 .fit__value {
   font-size: 30px;
@@ -1036,7 +892,7 @@ input[type='radio'] {
 }
 
 .block {
-  border-radius: 3px;
+  border-radius: 4px;
 }
 .block h3 {
   font-size: 21px;
@@ -1046,26 +902,34 @@ input[type='radio'] {
   font-weight: 700;
   color: var(--hirmichi);
 }
-.lane--side.rg-band {
-  border-radius: 2px;
+.block--rest.rg-card {
+  background: #f7faf7;
+}
+.lane--side.rg-band,
+.lane--side {
+  background: #f6f6fa;
+  background-image: none;
+  border: 1px solid #e3e3ee;
+  border-left: 3px solid #8d95b8;
+  border-radius: 3px;
 }
 .timeline__travel {
   font-style: italic;
-  color: var(--text-secondary);
+  color: var(--text-muted);
 }
 
 .robustness.rg-band {
   font-weight: 600;
+  background: #f7faf7;
+  border-color: #dfe9e2;
 }
 
-/* Day tabs and the facts row read like the heading of a painted page */
 .day__facts dt,
 .day__facts .meta {
   font-variant: small-caps;
   letter-spacing: 0.06em;
 }
 
-/* Choice cards in the "this or that" step: the photo frame is a jharokha */
 .choice-card h3,
 .choice-card__name {
   font-family: var(--font-display);
@@ -1077,55 +941,43 @@ input[type='radio'] {
  * ======================================================================================== */
 
 @media print {
-  body.rg-theme {
+  body.rg-theme,
+  .hero.rg-ground--jaal {
     background: #fff;
-  }
-  .site-header::before,
-  .sidebar::before,
-  .section--band::before,
-  .section--band::after,
-  .rg-hero::before,
-  .rg-hero::after {
-    display: none;
   }
 }
 
 @media (max-width: 720px) {
   .hero.rg-ground {
-    padding: 40px 14px 56px;
+    padding: 40px 14px 48px;
   }
   .hero__copy.rg-mehrab {
-    padding: 104px 22px 32px;
+    padding: 84px 22px 32px;
+  }
+  .hero__copy.rg-mehrab::before {
+    top: 36px;
+    width: 10px;
+    height: 10px;
   }
   .hero.rg-ground .hero__inner--single {
     padding: 36px 22px 28px;
   }
-  .rg-ground .rg-section-title {
-    padding: 18px 22px 40px;
-  }
-  .rg-ground--damask .agency-stats {
+  .agency-stats {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--space-2);
   }
-  .rg-ground--damask .agency-stats div {
+  .agency-stats div {
     padding: var(--space-2);
     min-width: 0;
   }
-  .rg-ground--damask .agency-stats dt {
+  .agency-stats dt {
     font-size: 13px;
     line-height: 1.2;
   }
-  .rg-ground--damask .agency-stats dd {
+  .agency-stats dd {
     font-size: 24px;
   }
-  .section--pond {
-    padding-bottom: 170px;
-  }
-  .section--pond::after {
-    height: 130px;
-    background-size: 390px 130px;
-  }
-  .plan-preview {
-    margin-top: 64px;
+  .cta-band__inner.rg-bandhani {
+    padding: 48px 24px;
   }
 }
