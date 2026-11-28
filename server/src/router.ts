@@ -6,6 +6,7 @@ import type { PlanPool } from './planPool';
 import { resolveSession, type Principal } from './services/accounts';
 import { resolveApiKey } from './services/platform';
 import { limits } from './security';
+import { tag, visitorOf, type Telemetry } from './telemetry';
 
 /**
  * A deliberately small router. Each route declares how it is authenticated:
@@ -23,6 +24,7 @@ export const SESSION_COOKIE = 'rg_session';
 export interface App {
   db: Database;
   pool: PlanPool;
+  telemetry: Telemetry;
 }
 
 export class Ctx {
@@ -97,6 +99,9 @@ interface Route {
 
 export class Router {
   private readonly routes: Route[] = [];
+  static pattern(route: Route) {
+    return '/' + route.segments.join('/');
+  }
 
   add(method: string, path: string, auth: AuthMode, handler: Handler) {
     this.routes.push({ method, segments: path.split('/').filter(Boolean), auth, handler });
@@ -140,7 +145,9 @@ export class Router {
     try {
       if ('methodMismatch' in found) throw new HttpError(405, 'Method not allowed.');
       ctx.params = found.params;
+      tag(res, { route: `${found.route.method} ${Router.pattern(found.route)}`, visitorId: visitorOf(ctx.cookies).id });
       authenticate(ctx, found.route.auth);
+      tag(res, { userId: ctx.principal?.user.id ?? null, workspaceId: ctx.principal?.workspace.id ?? null, apiKeyId: ctx.principal?.apiKeyId ?? null });
       const result = await found.route.handler(ctx);
       if (result instanceof Reply) {
         if (result.contentType.startsWith('application/json')) sendJson(res, result.status, result.body, { ...ctx.cookieHeader, ...result.headers });

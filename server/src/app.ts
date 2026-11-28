@@ -11,6 +11,7 @@ import { PlanPool } from './planPool';
 import { buildRouter } from './routes';
 import type { App } from './router';
 import { recoverInterruptedRuns } from './services/billing';
+import { Telemetry } from './telemetry';
 
 const WEB_ROOT = fileURLToPath(new URL('../../web/dist/', import.meta.url));
 
@@ -18,10 +19,12 @@ export function createApp(dbPath = config.dbPath, workers = Math.max(1, Math.min
   const db = new Database(dbPath);
   const recovered = recoverInterruptedRuns(db);
   if (recovered > 0) console.log(`Refunded ${recovered} plan run(s) interrupted by the last shutdown.`);
-  const app: App = { db, pool: new PlanPool(workers, 20) };
+  const app: App = { db, pool: new PlanPool(workers, 20), telemetry: new Telemetry(db) };
   const router = buildRouter();
 
   const server = createServer(async (request, response) => {
+    const startedAt = performance.now();
+    response.on('finish', () => app.telemetry.recordResponse(request, response, startedAt));
     try {
       if (await router.handle(app, request, response)) return;
       const path = new URL(request.url ?? '/', 'http://localhost').pathname;
@@ -41,6 +44,7 @@ export function createApp(dbPath = config.dbPath, workers = Math.max(1, Math.min
     async close() {
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await app.pool.close();
+      app.telemetry.close();
       db.close();
     },
   };

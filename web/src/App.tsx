@@ -15,6 +15,7 @@ import { Family } from './pages/app/Family';
 import { ApiKeys, AuditLog, Profile, Security, WorkspaceSettings } from './pages/app/Settings';
 import { Billing } from './pages/app/Billing';
 import { Admin } from './pages/app/Admin';
+import { api } from './api';
 
 const MARKETING: Record<string, () => ReactNode> = {
   '/': () => <Landing />,
@@ -46,10 +47,10 @@ function appPage(path: string): ReactNode | null {
     '/app/settings/billing': () => <Billing />,
     '/app/settings/api': () => <ApiKeys />,
     '/app/settings/audit': () => <AuditLog />,
-    '/app/admin': () => <Admin />,
   };
   const clean = path.replace(/\/$/, '') || '/';
   if (fixed[clean]) return fixed[clean]!();
+  if (clean === '/app/admin' || clean.startsWith('/app/admin/')) return <Admin path={clean} />;
   const trip = match('/app/trips/:id', clean);
   if (trip) return <TripPage key={trip.id} id={trip.id!} />;
   return null;
@@ -65,9 +66,19 @@ function SignedInArea({ path }: { path: string }) {
   return <AppShell>{page ?? <NotFound />}</AppShell>;
 }
 
+let firstPageView = true;
+
 function Routes() {
   const { path } = useLocation();
   const clean = path.replace(/\/$/, '') || '/';
+
+  // Report each page view once; the outside referrer only on the first, since later ones are in-app moves.
+  useEffect(() => {
+    if (clean.startsWith('/app/admin')) return;
+    const shown = clean.replace(/^\/s\/.+/, '/s/:token').replace(/^\/app\/trips\/(?!new$).+/, '/app/trips/:id');
+    void api.track(shown, firstPageView ? document.referrer : '');
+    firstPageView = false;
+  }, [clean]);
 
   if (clean === '/app' || clean.startsWith('/app/')) return <SignedInArea path={clean} />;
   const shared = match('/s/:token', clean);

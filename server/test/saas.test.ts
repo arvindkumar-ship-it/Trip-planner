@@ -278,7 +278,7 @@ describe('platform admin', () => {
     const { client: ops } = await signedUp('ops@raahgir.test', 'Ops');
     const overview = await ops.call('GET', '/api/admin/overview');
     assert.equal(overview.status, 200);
-    assert.ok(overview.body.users > 3);
+    assert.ok(overview.body.totals.users > 3);
   });
 });
 
@@ -292,5 +292,128 @@ describe('account deletion', () => {
     assert.equal((await client.call('POST', '/api/me/delete', { password: 'jaipur-trip-2026' })).status, 200);
     assert.equal((await client.call('GET', '/api/me')).status, 401);
     assert.equal((await new Client().call('POST', '/api/auth/login', { email: 'leaving@example.com', password: 'jaipur-trip-2026' })).status, 401);
+  });
+});
+
+describe('operator console', () => {
+  it('records visitors and signups, and shows who came from where', async () => {
+    const visitor = new Client();
+    const geo = { 'x-vercel-ip-country': 'IN', 'x-vercel-ip-city': 'Jaipur', 'user-agent': 'Mozilla/5.0 (Linux; Android 14) Chrome/120 Mobile Safari/537.36', 'x-forwarded-for': '1.2.3.4' };
+    assert.equal((await visitor.call('POST', '/api/track', { path: '/pricing?utm=x', referrer: 'https://www.google.com/search?q=jaipur' }, geo)).status, 200);
+    const signup = await visitor.call('POST', '/api/auth/signup', { name: 'Meera Shah', email: 'meera@example.com', password: 'jaipur-trip-2026' }, geo);
+    assert.equal(signup.status, 201);
+
+    const ops = new Client();
+    assert.equal((await ops.call('POST', '/api/auth/login', { email: 'ops@raahgir.test', password: 'jaipur-trip-2026' })).status, 200);
+    const list = await ops.call('GET', '/api/admin/users?q=meera');
+    assert.equal(list.status, 200);
+    const meera = list.body.items.find((u: any) => u.email === 'meera@example.com');
+    assert.equal(meera.source, 'google.com');
+    assert.equal(meera.signupLocation, 'Jaipur, IN');
+    assert.match(meera.device, /Chrome on Android/);
+
+    const detail = await ops.call('GET', `/api/admin/users/${meera.id}`);
+    assert.equal(detail.body.user.email, 'meera@example.com');
+    assert.ok(detail.body.workspaces.length >= 1);
+    assert.ok(detail.body.activity.some((a: any) => a.action === 'account.created'));
+  });
+
+  it('shows live traffic, trips, revenue and traffic breakdowns to admins only', async () => {
+    const { client: user } = await signedUp('planner1@example.com');
+    const trip = await user.call('POST', '/api/trips', { draft: draft() });
+    assert.equal(trip.status, 201);
+    await user.call('POST', `/api/trips/${trip.body.id}/plan`, { depth: 'standard' });
+
+    const ops = new Client();
+    assert.equal((await ops.call('POST', '/api/auth/login', { email: 'ops@raahgir.test', password: 'jaipur-trip-2026' })).status, 200);
+    const live = await ops.call('GET', '/api/admin/live');
+    assert.equal(live.status, 200);
+    assert.ok(live.body.today.signups >= 2);
+    assert.equal(live.body.series.length, 60);
+    assert.ok(live.body.online.signedIn >= 1);
+
+    const trips = await ops.call('GET', '/api/admin/trips');
+    assert.ok(trips.body.items.some((t: any) => t.owner.email === 'planner1@example.com' && t.versions === 1));
+    const traffic = await ops.call('GET', '/api/admin/traffic?hours=24');
+    assert.ok(traffic.body.totals.requests > 5);
+    assert.ok(traffic.body.routes.some((r: any) => r.route === 'POST /api/trips/:id/plan'));
+    assert.ok(traffic.body.referrers.some((r: any) => r.source === 'google.com'));
+    assert.equal((await ops.call('GET', '/api/admin/overview?days=7')).body.funnel.planned >= 1, true);
+    assert.equal((await ops.call('GET', '/api/admin/revenue')).status, 200);
+    const csv = await ops.call('GET', '/api/admin/export?kind=users');
+    assert.equal(csv.status, 200);
+    assert.match(String(csv.body), /meera@example.com/);
+
+    for (const path of ['live', 'users', 'trips', 'traffic', 'requests', 'access', 'audit', 'revenue', 'overview']) {
+      assert.equal((await user.call('GET', `/api/admin/${path}`)).status, 404, path);
+    }
+  });
+
+  it('disabling a user signs them out everywhere and blocks sign-in until restored', async () => {
+    const { client: user, me } = await signedUp('revoked@example.com');
+    const ops = new Client();
+    await ops.call('POST', '/api/auth/login', { email: 'ops@raahgir.test', password: 'jaipur-trip-2026' });
+    assert.equal((await user.call('GET', '/api/me')).status, 200);
+
+    assert.equal((await ops.call('POST', `/api/admin/users/${me.user.id}/disable`, { reason: 'abuse' })).status, 200);
+    assert.equal((await user.call('GET', '/api/me')).status, 401);
+    const blocked = await new Client().call('POST', '/api/auth/login', { email: 'revoked@example.com', password: 'jaipur-trip-2026' });
+    assert.equal(blocked.status, 403);
+    assert.equal(blocked.body.code, 'account_disabled');
+    assert.equal((await ops.call('GET', '/api/admin/access')).body.disabled.some((u: any) => u.email === 'revoked@example.com'), true);
+
+    assert.equal((await ops.call('POST', `/api/admin/users/${me.user.id}/enable`, {})).status, 200);
+    assert.equal((await new Client().call('POST', '/api/auth/login', { email: 'revoked@example.com', password: 'jaipur-trip-2026' })).status, 200);
+    const audit = await ops.call('GET', '/api/admin/audit?action=admin.');
+    assert.ok(audit.body.items.some((a: any) => a.action === 'admin.user_disabled'));
+
+    const self = await ops.call('GET', '/api/me');
+    assert.equal((await ops.call('POST', `/api/admin/users/${self.body.user.id}/disable`, {})).status, 400);
+  });
+
+  it('grants credits and plans, and revokes sessions, keys and share links', async () => {
+    const { client: user, me } = await signedUp('granted@example.com');
+    const ops = new Client();
+    await ops.call('POST', '/api/auth/login', { email: 'ops@raahgir.test', password: 'jaipur-trip-2026' });
+    const workspaceId = me.workspace.id;
+
+    assert.equal((await ops.call('POST', `/api/admin/workspaces/${workspaceId}/credits`, { credits: 5 })).status, 200);
+    assert.equal((await ops.call('POST', `/api/admin/workspaces/${workspaceId}/credits`, { credits: -50 })).status, 400);
+    assert.equal((await ops.call('POST', `/api/admin/workspaces/${workspaceId}/plan`, { planId: 'yatri', days: 10 })).status, 200);
+    const mine = await user.call('GET', '/api/me');
+    assert.equal(mine.body.usage.deepCredits, 5);
+    assert.equal(mine.body.entitlement.planId, 'yatri');
+
+    const trip = await user.call('POST', '/api/trips', { draft: draft() });
+    assert.equal((await user.call('POST', `/api/trips/${trip.body.id}/plan`, { depth: 'standard' })).status, 200);
+    const share = await user.call('POST', `/api/trips/${trip.body.id}/share`, {});
+    assert.equal(share.status, 201, JSON.stringify(share.body));
+    const access = (await ops.call('GET', '/api/admin/access')).body;
+    const link = access.shares.find((s: any) => s.creatorEmail === 'granted@example.com');
+    assert.ok(link);
+    assert.equal((await ops.call('DELETE', `/api/admin/shares/${link.id}`)).status, 200);
+    assert.equal((await new Client().call('GET', `/api/share/${share.body.token}`)).status, 404);
+
+    assert.equal((await ops.call('POST', `/api/admin/users/${me.user.id}/revoke-sessions`, {})).body.revoked >= 1, true);
+    assert.equal((await user.call('GET', '/api/me')).status, 401);
+  });
+
+  it('lets owner admins add and remove operators, and nobody else', async () => {
+    const { client: helper, me } = await signedUp('helper@example.com', 'Helper Person');
+    const ops = new Client();
+    await ops.call('POST', '/api/auth/login', { email: 'ops@raahgir.test', password: 'jaipur-trip-2026' });
+    assert.equal((await helper.call('GET', '/api/admin/live')).status, 404);
+
+    assert.equal((await ops.call('POST', '/api/admin/admins', { email: 'helper@example.com' })).status, 201);
+    assert.equal((await helper.call('GET', '/api/admin/live')).status, 200);
+    assert.equal((await helper.call('GET', '/api/me')).body.user.isPlatformAdmin, true);
+    // An added operator cannot add or remove operators, nor disable one.
+    const { client: third } = await signedUp('third@example.com');
+    assert.equal((await helper.call('POST', '/api/admin/admins', { email: 'third@example.com' })).status, 403);
+    assert.equal((await ops.call('POST', `/api/admin/users/${me.user.id}/disable`, {})).status, 400);
+
+    assert.equal((await ops.call('DELETE', `/api/admin/admins/${me.user.id}`)).status, 200);
+    assert.equal((await helper.call('GET', '/api/admin/live')).status, 404);
+    assert.equal((await third.call('GET', '/api/admin/live')).status, 404);
   });
 });

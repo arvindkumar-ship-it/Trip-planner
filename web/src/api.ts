@@ -346,24 +346,6 @@ export const api = {
     id ? put<SavedTraveller>(`/api/travellers/${id}`, { member, relation }) : post<SavedTraveller>('/api/travellers', { member, relation }),
   deleteTraveller: (id: string) => del(`/api/travellers/${id}`),
 
-  /* Platform admin */
-  adminOverview: () =>
-    get<{
-      users: number;
-      newUsers30d: number;
-      workspaces: number;
-      agencies: number;
-      trips: number;
-      plans30d: number;
-      deepPlans30d: number;
-      revenue30dPaise: number;
-      demoRevenue30dPaise: number;
-      feedbackConsented: number;
-      planMix: Array<{ plan: string; workspaces: number }>;
-      dailyPlans: Array<{ day: string; runs: number }>;
-    }>('/api/admin/overview'),
-  adminWorkspaces: (q: string) =>
-    get<Array<{ id: string; name: string; kind: string; state: string; createdAt: string; ownerEmail: string; plan: string; trips: number; members: number }>>(`/api/admin/workspaces?q=${encodeURIComponent(q)}`),
-  adminSetState: (id: string, state: 'active' | 'suspended') => post(`/api/admin/workspaces/${id}/state`, { state }),
-  adminOutbox: () => get<Array<{ id: string; to: string; subject: string; body: string; at: string }>>('/api/admin/outbox'),
+  /* Page views for the operator's traffic view. Failure is silent: analytics must never break the app. */
+  track: (path: string, referrer: string) => post('/api/track', { path, referrer }).catch(() => undefined),
 };
