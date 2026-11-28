@@ -89,7 +89,7 @@ export function Dashboard() {
             {checklist.map((item) => (
               <li key={item.label} className={item.done ? 'todo__item todo__item--done' : 'todo__item'}>
                 <span className="todo__mark" aria-hidden="true">
-                  {item.done ? '✓' : ''}
+                  {item.done ? ' ' : ''}
                 </span>
                 {item.done ? <span>{item.label}</span> : <Link to={item.to}>{item.label}</Link>}
               </li>

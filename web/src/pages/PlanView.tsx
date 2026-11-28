@@ -22,7 +22,7 @@ interface PlanViewProps {
 const indexOfMember = (memberId: string) => Number(memberId.slice(1));
 
 /** Plain words for the engine's numbers: the numbers stay in the data, people see what they mean. */
-const fitLabel = (fit: number) => (fit >= 75 ? 'Great fit' : fit >= 55 ? 'Good fit' : fit >= 35 ? 'Some compromise' : 'Tough fit');
+const fitLabel = (fit: number) => (fit >= 40 ? 'Great fit' : fit >= 30 ? 'Good fit' : fit >= 20 ? 'Fair fit' : 'Tough fit');
 const energyLabel = (percent: number) => (percent >= 60 ? 'Stays fresh all day' : percent >= 35 ? 'Gets a little tired' : 'Runs low on energy');
 const enjoyLabel = (score: number) => (score >= 6.5 ? 'Will love it' : score >= 4.5 ? 'Good fit' : score >= 2.5 ? 'Okay' : 'Just along');
 const crowdLabel = (percent: number) => (percent < 30 ? 'Quiet' : percent < 60 ? 'Moderately busy' : 'Busy');
@@ -113,9 +113,9 @@ export function PlanView({ state, draft, city, onEditGroup, onReplan, embedded =
           const index = indexOfMember(member.memberId);
           return (
             <div key={member.memberId} className="fit rg-card">
-              <div className="fit__top">
-                <MemberChip name={member.name} index={index} />
-                <span className="fit__value">{fitLabel(member.fit)}</span>
+              <div className="fit__top" style={{ flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                <span className="member-chip" style={{ ...memberTint(index), fontSize: 16, minHeight: 30, padding: '0 14px' }}>{member.name}</span>
+                <span className="fit__value" style={{ fontSize: 13.5, fontWeight: 600, lineHeight: 1.2, whiteSpace: 'nowrap', marginLeft: 'auto' }}>{fitLabel(member.fit)}</span>
               </div>
               <div className="meter" aria-label={`${member.name}: ${fitLabel(member.fit)}`}>
                 <span className="meter__fill" style={{ width: `${member.fit}%`, background: memberTint(index).color }} />
@@ -207,7 +207,7 @@ function VisitBlock({ visit, names, pickedBy }: { visit: PlanVisit; names: strin
       <p className="meta">
         {visit.area} · {visit.temperatureC}°C · {crowdLabel(visit.crowdPercent)}{visit.ticketInr > 0 ? ` · ₹${visit.ticketInr}` : ''}
       </p>
-      {pickedBy.length > 0 ? <p className="meta">★ Must-see for {pickedBy.join(', ')}</p> : null}
+      {pickedBy.length > 0 ? <p className="meta"> Must-see for {pickedBy.join(', ')}</p> : null}
       {visit.reasons.length > 0 ? (
         <ul className="reasons">
           {visit.reasons.map((reason) => (

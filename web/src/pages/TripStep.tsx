@@ -126,7 +126,7 @@ export function TripStep({ draft, cities, city, onChange, onNext }: TripStepProp
                 </div>
                 <div className="place-choice__actions">
                   <Button size="sm" variant={state === 'must' ? 'primary' : 'secondary'} aria-pressed={state === 'must'} onClick={() => toggleMust(place.id)}>
-                    {state === 'must' ? 'Must see ✓' : 'Must see'}
+                    {state === 'must' ? 'Must see  ' : 'Must see'}
                   </Button>
                   <Button size="sm" variant="tertiary" aria-pressed={state === 'skip'} onClick={() => toggleSkip(place.id)}>
                     {state === 'skip' ? 'Skipped' : 'Skip'}

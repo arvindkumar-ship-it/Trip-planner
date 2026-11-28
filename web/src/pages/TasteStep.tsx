@@ -58,7 +58,7 @@ export function TasteStep({ draft, city, onChange, onBack, onPlan }: TasteStepPr
             >
               <span className="tabs__dot" style={{ background: memberTint(index).color }} aria-hidden="true" />
               {member.name}
-              <span className="tabs__count">{member.comparisons.length >= SUGGESTED_ANSWERS ? '✓' : `${member.comparisons.length}/${SUGGESTED_ANSWERS}`}</span>
+              <span className="tabs__count">{member.comparisons.length >= SUGGESTED_ANSWERS ? ' ' : `${member.comparisons.length}/${SUGGESTED_ANSWERS}`}</span>
             </button>
           ))}
         </div>
