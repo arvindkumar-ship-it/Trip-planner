@@ -1,0 +1,10 @@
+access-key-id: ${004647ec2aefd970000000001}
+secret-access-key: ${K004EoCYHqPBDloG8l98h5TUHFwZnJ0}
+
+dbs:
+  - path: ${RAAHGIR_DB}
+    replica:
+      type: s3
+      bucket: ${B2_BUCKET}
+      path: raahgir
+      endpoint: ${B2_ENDPOINT}
