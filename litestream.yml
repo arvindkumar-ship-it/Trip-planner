@@ -1,5 +1,5 @@
-access-key-id: ${004647ec2aefd970000000001}
-secret-access-key: ${K004EoCYHqPBDloG8l98h5TUHFwZnJ0}
+access-key-id: ${B2_KEY_ID}
+secret-access-key: ${B2_APP_KEY}
 
 dbs:
   - path: ${RAAHGIR_DB}
