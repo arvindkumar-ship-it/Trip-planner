@@ -15,6 +15,8 @@ export interface DraftMember {
   crowdTolerance: number;
   feelings: Partial<Record<Tag, TagFeeling>>;
   comparisons: Comparison[];
+  /** This traveller's own must-see places (absent in drafts saved before per-person lists). */
+  mustSee?: string[];
 }
 
 export interface DraftTrip {
@@ -23,6 +25,7 @@ export interface DraftTrip {
   days: number;
   dayStart: string;
   dayEnd: string;
+  /** Places that are a must for the whole group; each traveller also has their own list. */
   mustSee: string[];
   exclude: string[];
   depth: Depth;
@@ -49,6 +52,7 @@ export function newMember(ageBand: AgeBand, existing: DraftMember[]): DraftMembe
     ...PRESETS[ageBand],
     feelings: {},
     comparisons: [],
+    mustSee: [],
   };
 }
 

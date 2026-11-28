@@ -93,6 +93,8 @@ export interface Member {
   /** 0 = hates crowds, 1 = does not mind them. */
   crowdTolerance: number;
   taste: TasteWeights;
+  /** Places this person insists on (the whole group's must-sees are merged in by the planner). */
+  mustSee?: string[];
 }
 
 export interface TripRequest {

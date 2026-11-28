@@ -90,7 +90,7 @@ function visitReasons(place: Place, outcome: VisitOutcome, context: ExplainConte
 
   const peakCrowd = Math.max(...place.crowd);
   if (peakCrowd > 0 && outcome.crowd <= peakCrowd * CROWD_REASON_SHARE) {
-    reasons.push(`Crowd at this hour is about ${Math.round((outcome.crowd / peakCrowd) * 100)}% of its daily peak.`);
+    reasons.push('Quieter than usual at this hour.');
   }
 
   const hottest = temperatureC(context.city, context.month, 15 * 60);

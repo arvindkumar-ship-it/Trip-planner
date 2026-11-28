@@ -23,7 +23,20 @@ export function TasteStep({ draft, city, onChange, onBack, onPlan }: TasteStepPr
   const answer = (member: DraftMember, preferred: PlaceCard, other: PlaceCard) => {
     const comparisons = [...member.comparisons, { preferred: preferred.id, other: other.id }];
     onChange({ ...draft, members: draft.members.map((m) => (m.key === member.key ? { ...m, comparisons } : m)) });
+
+    // The moment someone reaches six answers, move on to the next person who still has questions.
+    if (comparisons.length === SUGGESTED_ANSWERS) {
+      const total = draft.members.length;
+      for (let step = 1; step < total; step++) {
+        const next = draft.members[(draft.members.indexOf(member) + step) % total]!;
+        if (next.comparisons.length < SUGGESTED_ANSWERS) {
+          setActiveKey(next.key);
+          break;
+        }
+      }
+    }
   };
+  const everyoneDone = draft.members.every((member) => member.comparisons.length >= SUGGESTED_ANSWERS);
 
   return (
     <div className="page">
@@ -45,11 +58,12 @@ export function TasteStep({ draft, city, onChange, onBack, onPlan }: TasteStepPr
             >
               <span className="tabs__dot" style={{ background: memberTint(index).color }} aria-hidden="true" />
               {member.name}
-              <span className="tabs__count">{Math.min(member.comparisons.length, SUGGESTED_ANSWERS)}/{SUGGESTED_ANSWERS}</span>
+              <span className="tabs__count">{member.comparisons.length >= SUGGESTED_ANSWERS ? '✓' : `${member.comparisons.length}/${SUGGESTED_ANSWERS}`}</span>
             </button>
           ))}
         </div>
 
+        {everyoneDone ? <Notice tone="success">Everyone has answered. Build the plan, or keep answering to sharpen it further.</Notice> : null}
         <MemberQuestions key={active.key} member={active} cityId={city.id} onAnswer={(preferred, other) => answer(active, preferred, other)} />
       </div>
 

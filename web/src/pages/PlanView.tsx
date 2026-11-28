@@ -10,7 +10,7 @@ type PlanState = { status: 'idle' } | { status: 'loading' } | { status: 'ready';
 interface PlanViewProps {
   state: PlanState;
   /** Only member names are read from the draft, so a shared page can pass names alone. */
-  draft: Pick<DraftTrip, 'depth'> & { members: Array<{ name: string }> };
+  draft: Pick<DraftTrip, 'depth'> & { mustSee?: string[]; members: Array<{ name: string; mustSee?: string[] }> };
   city: Pick<CitySummary, 'name' | 'places'>;
   onEditGroup?: () => void;
   onReplan?: () => void;
@@ -21,9 +21,18 @@ interface PlanViewProps {
 /** Engine member ids are "m0", "m1", … in the order the members were sent. */
 const indexOfMember = (memberId: string) => Number(memberId.slice(1));
 
+/** Plain words for the engine's numbers: the numbers stay in the data, people see what they mean. */
+const fitLabel = (fit: number) => (fit >= 75 ? 'Great fit' : fit >= 55 ? 'Good fit' : fit >= 35 ? 'Some compromise' : 'Tough fit');
+const energyLabel = (percent: number) => (percent >= 60 ? 'Stays fresh all day' : percent >= 35 ? 'Gets a little tired' : 'Runs low on energy');
+const enjoyLabel = (score: number) => (score >= 6.5 ? 'Will love it' : score >= 4.5 ? 'Good fit' : score >= 2.5 ? 'Okay' : 'Just along');
+const crowdLabel = (percent: number) => (percent < 30 ? 'Quiet' : percent < 60 ? 'Moderately busy' : 'Busy');
+
 export function PlanView({ state, draft, city, onEditGroup, onReplan, embedded = false }: PlanViewProps) {
   const [dayIndex, setDayIndex] = useState(0);
   const names = draft.members.map((member) => member.name);
+  // Who asked for which place, so a stop can say "Grandparent's pick".
+  const pickedBy = (placeId: string) =>
+    draft.mustSee?.includes(placeId) ? ['Everyone'] : draft.members.filter((member) => member.mustSee?.includes(placeId)).map((member) => member.name);
 
   if (state.status === 'loading' || state.status === 'idle') {
     return (
@@ -98,7 +107,7 @@ export function PlanView({ state, draft, city, onEditGroup, onReplan, embedded =
       <section className="fit-summary" aria-labelledby="fit-heading">
         <div className="fit-summary__heading">
           <h2 id="fit-heading">How the plan fits each person</h2>
-          <p className="meta">Average experience across their stops, out of 100, after heat, crowds and tiredness.</p>
+          <p className="meta">How well the plan suits each person, after heat, crowds and tiredness.</p>
         </div>
         {plan.members.map((member) => {
           const index = indexOfMember(member.memberId);
@@ -106,12 +115,12 @@ export function PlanView({ state, draft, city, onEditGroup, onReplan, embedded =
             <div key={member.memberId} className="fit rg-card">
               <div className="fit__top">
                 <MemberChip name={member.name} index={index} />
-                <span className="fit__value">{member.fit}</span>
+                <span className="fit__value">{fitLabel(member.fit)}</span>
               </div>
-              <div className="meter" aria-label={`${member.name}: fit ${member.fit} out of 100`}>
+              <div className="meter" aria-label={`${member.name}: ${fitLabel(member.fit)}`}>
                 <span className="meter__fill" style={{ width: `${member.fit}%`, background: memberTint(index).color }} />
               </div>
-              <p className="meta">Lowest energy {member.lowestEnergyPercent}%</p>
+              <p className="meta">{energyLabel(member.lowestEnergyPercent)}</p>
               {member.highlights.length > 0 ? <p className="fit__highlights">{member.highlights.join(', ')}</p> : null}
             </div>
           );
@@ -127,7 +136,7 @@ export function PlanView({ state, draft, city, onEditGroup, onReplan, embedded =
         ))}
       </div>
 
-      <DayPlan day={day} names={names} cityName={city.name} />
+      <DayPlan day={day} names={names} cityName={city.name} pickedBy={pickedBy} placeName={(id) => city.places.find((place) => place.id === id)?.name ?? 'one stop'} />
 
       <p className="search-note meta">
         Searched {plan.search.iterations.toLocaleString('en-IN')} rounds and {plan.search.dayEvaluations.toLocaleString('en-IN')} day variants,
@@ -137,7 +146,7 @@ export function PlanView({ state, draft, city, onEditGroup, onReplan, embedded =
   );
 }
 
-function DayPlan({ day, names, cityName }: { day: PlanDay; names: string[]; cityName: string }) {
+function DayPlan({ day, names, cityName, pickedBy, placeName }: { day: PlanDay; names: string[]; cityName: string; pickedBy: (placeId: string) => string[]; placeName: (id: string) => string }) {
   const { robustness } = day;
   const onTime = Math.round(robustness.allStopsProbability * 100);
 
@@ -165,15 +174,15 @@ function DayPlan({ day, names, cityName }: { day: PlanDay; names: string[]; city
       </dl>
 
       <p className={`robustness rg-band ${onTime >= 80 ? 'rg-band--sage' : 'rg-band--rose'}`}>
-        Every stop happens in {onTime}% of {robustness.samples.toLocaleString('en-IN')} simulated days with {cityName} traffic.
-        {robustness.fragileStop ? ` The stop most at risk is lost ${Math.round(robustness.fragileStop.lossRate * 100)}% of the time; leave on time.` : ''}
+        {onTime >= 90 ? `Safe plan: it holds up even on slow ${cityName} traffic days.` : onTime >= 80 ? `Mostly safe: only a very slow ${cityName} traffic day could cost a stop.` : `Tight day: slow ${cityName} traffic can cost a stop, so leave on time.`}
+        {robustness.fragileStop && onTime < 90 ? ` Most at risk: ${placeName(robustness.fragileStop.placeId)}.` : ''}
       </p>
 
       <ol className="timeline rg-route">
         {day.items.map((item, index) => (
           <li key={`${item.start}-${index}`} className="timeline__entry">
             {item.travelMinutes > 0 ? <p className="timeline__travel meta">{formatMinutes(item.travelMinutes)} on the road</p> : null}
-            {item.kind === 'rest' ? <RestBlock rest={item} /> : <VisitBlock visit={item} names={names} />}
+            {item.kind === 'rest' ? <RestBlock rest={item} /> : <VisitBlock visit={item} names={names} pickedBy={pickedBy(item.placeId)} />}
           </li>
         ))}
         <li className="timeline__entry">
@@ -184,7 +193,7 @@ function DayPlan({ day, names, cityName }: { day: PlanDay; names: string[]; city
   );
 }
 
-function VisitBlock({ visit, names }: { visit: PlanVisit; names: string[] }) {
+function VisitBlock({ visit, names, pickedBy }: { visit: PlanVisit; names: string[]; pickedBy: string[] }) {
   const leaving = new Set(visit.split?.memberIds ?? []);
   const groupIds = names.map((_, index) => `m${index}`).filter((id) => !leaving.has(id));
 
@@ -196,8 +205,9 @@ function VisitBlock({ visit, names }: { visit: PlanVisit; names: string[] }) {
       </span>
       <h3>{visit.name}</h3>
       <p className="meta">
-        {visit.area} · {visit.temperatureC}°C · crowd {visit.crowdPercent}%{visit.ticketInr > 0 ? ` · ₹${visit.ticketInr}` : ''}
+        {visit.area} · {visit.temperatureC}°C · {crowdLabel(visit.crowdPercent)}{visit.ticketInr > 0 ? ` · ₹${visit.ticketInr}` : ''}
       </p>
+      {pickedBy.length > 0 ? <p className="meta">★ Must-see for {pickedBy.join(', ')}</p> : null}
       {visit.reasons.length > 0 ? (
         <ul className="reasons">
           {visit.reasons.map((reason) => (
@@ -261,7 +271,7 @@ function Members({ ids, names }: { ids: string[]; names: string[] }) {
   );
 }
 
-/** Per-person experience for this slot, on the engine's 0–10 scale. */
+/** Per-person experience for this slot: the bar shows it, a plain label says it. */
 function Enjoyment({ scores, ids, names }: { scores: Record<string, number>; ids: string[]; names: string[] }) {
   return (
     <dl className="enjoyment" aria-label="How much each person enjoys this">
@@ -274,7 +284,7 @@ function Enjoyment({ scores, ids, names }: { scores: Record<string, number>; ids
               <span className="enjoyment__bar">
                 <span style={{ width: `${score * 10}%`, background: memberTint(indexOfMember(id)).color }} />
               </span>
-              <span className="enjoyment__value">{score.toFixed(1)}</span>
+              <span className="enjoyment__value">{enjoyLabel(score)}</span>
             </dd>
           </div>
         );

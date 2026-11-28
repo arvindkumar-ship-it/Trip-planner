@@ -23,6 +23,8 @@ export interface SearchProblem {
   /** Places the search may use. */
   candidateIds: string[];
   mustSee: Set<string>;
+  /** How many travellers insist on each must-see; defaults to the whole group. */
+  mustSeeWeight?: Map<string, number>;
 }
 
 export interface SearchStats {
@@ -46,10 +48,13 @@ const POOL_SAMPLE = 6;
 const MUST_SEE_WEIGHT = 25;
 const CACHE_LIMIT = 200_000;
 
+/** Cost of leaving a must-see out: one share per traveller who wants it. */
+const mustSeeCost = (problem: SearchProblem, id: string) =>
+  MUST_SEE_WEIGHT * (problem.mustSeeWeight?.get(id) ?? problem.days[0]?.members.length ?? 1);
+
 export function searchTrip(problem: SearchProblem, iterations: number, random: Random): SearchResult {
   const started = Date.now();
   const evaluator = new TripEvaluator(problem);
-  const mustSeeBonus = MUST_SEE_WEIGHT * (problem.days[0]?.members.length ?? 1);
 
   const destroyers: Destroyer[] = [randomRemoval, worstRemoval, relatedRemoval];
   const repairers: Repairer[] = [greedyRepair, regretRepair];
@@ -58,7 +63,7 @@ export function searchTrip(problem: SearchProblem, iterations: number, random: R
   const destroyScores = destroyers.map(() => ({ score: 0, uses: 0 }));
   const repairScores = repairers.map(() => ({ score: 0, uses: 0 }));
 
-  const repairContext = { evaluator, random, mustSeeBonus, mustSee: problem.mustSee, candidateIds: problem.candidateIds };
+  const repairContext = { evaluator, random, mustSeeBonus: (id: string) => mustSeeCost(problem, id), mustSee: problem.mustSee, candidateIds: problem.candidateIds };
   let current = greedyRepair(problem.days.map(() => []), problem.candidateIds.map(placeStop), { ...repairContext, sampleSize: Infinity });
   let currentValue = evaluator.objective(current);
   let best = current;
@@ -132,8 +137,8 @@ export class TripEvaluator {
       total += day.welfare;
       day.visited.forEach((id) => visited.add(id));
     });
-    const missing = [...this.problem.mustSee].filter((id) => !visited.has(id)).length;
-    return total - missing * MUST_SEE_WEIGHT * (this.problem.days[0]?.members.length ?? 1);
+    const missing = [...this.problem.mustSee].filter((id) => !visited.has(id)).reduce((sum, id) => sum + mustSeeCost(this.problem, id), 0);
+    return total - missing;
   }
 
   dayWelfare(dayIndex: number, route: Stop[], used: Set<string>): number {
@@ -232,7 +237,7 @@ const relatedRemoval: Destroyer = (state, random, evaluator) => {
 interface RepairContext {
   evaluator: TripEvaluator;
   random: Random;
-  mustSeeBonus: number;
+  mustSeeBonus: (id: string) => number;
   mustSee: Set<string>;
   candidateIds: string[];
   sampleSize: number;
@@ -283,7 +288,7 @@ function repairWith(
 
 function bestInsertions(state: TripState, stop: Stop, used: Set<string>, context: RepairContext) {
   const { evaluator } = context;
-  const bonus = isPlaceStop(stop) && context.mustSee.has(stop.placeId) ? context.mustSeeBonus : 0;
+  const bonus = isPlaceStop(stop) && context.mustSee.has(stop.placeId) ? context.mustSeeBonus(stop.placeId) : 0;
   const withStop = isPlaceStop(stop) ? new Set([...used, stop.placeId]) : used;
   const perDay: Insertion[] = [];
 

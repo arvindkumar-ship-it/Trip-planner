@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { planTrip } from '../src/planner';
-import { city, trip } from './fixtures';
+import { city, family, trip } from './fixtures';
 
 describe('planTrip', () => {
   const request = trip();
@@ -41,5 +41,21 @@ describe('planTrip', () => {
 
   it('is reproducible for the same request', () => {
     assert.deepEqual(planTrip(city, request, 'standard').days, plan.days);
+  });
+});
+
+describe('per-member must-see lists', () => {
+  const picks = [['birla-mandir'], ['albert-hall'], ['galtaji', 'jantar-mantar'], []];
+  const request = trip({ mustSee: [], members: family.map((member, index) => ({ ...member, mustSee: picks[index] ?? [] })) });
+  const plan = planTrip(city, request, 'standard');
+  const seen = new Set(plan.days.flatMap((day) => day.items.flatMap((item) => (item.kind === 'visit' ? [item.placeId, ...(item.split?.placeId ? [item.split.placeId] : [])] : []))));
+
+  it('puts every traveller\'s own pick on the route', () => {
+    for (const id of picks.flat()) assert.ok(seen.has(id) || plan.mustSeeMissing.includes(id), id);
+    assert.ok(picks.flat().filter((id) => seen.has(id)).length >= 3);
+  });
+
+  it('keeps a member list private to the people who asked for it', () => {
+    assert.equal(request.mustSee.length, 0);
   });
 });

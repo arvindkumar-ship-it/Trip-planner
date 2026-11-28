@@ -25,11 +25,13 @@ const SHORTLIST = { sights: 22, meals: 5 };
 
 export function planTrip(city: City, request: TripRequest, depth: Depth): Plan {
   const places = new Map(city.places.map((place) => [place.id, place]));
-  const days = dayContexts(city, request, places);
+  const trip = withMemberMustSee(request, places);
+  const days = dayContexts(city, trip, places);
   const problem: SearchProblem = {
     days,
-    candidateIds: shortlist(city, request),
-    mustSee: new Set(request.mustSee.filter((id) => places.has(id))),
+    candidateIds: shortlist(city, trip),
+    mustSee: new Set(trip.mustSee),
+    mustSeeWeight: new Map(trip.mustSee.map((id): [string, number] => [id, trip.members.filter((member) => member.mustSee?.includes(id)).length])),
   };
 
   const random = seededRandom(hashString(`${JSON.stringify(request)}:${depth}`));
@@ -63,6 +65,17 @@ export function planTrip(city: City, request: TripRequest, depth: Depth): Plan {
     mustSeeMissing: [...problem.mustSee].filter((id) => !visited.has(id)),
     search: { ...stats, simulations: samples * best.length },
   };
+}
+
+/**
+ * Every traveller carries their own must-see list: the group-wide list is
+ * merged into each one, and the trip's overall must-sees are everybody's picks.
+ */
+function withMemberMustSee(request: TripRequest, places: Map<string, Place>): TripRequest {
+  const known = (ids: string[] | undefined) => (ids ?? []).filter((id) => places.has(id));
+  const everyone = known(request.mustSee);
+  const members = request.members.map((member) => ({ ...member, mustSee: [...new Set([...everyone, ...known(member.mustSee)])] }));
+  return { ...request, members, mustSee: [...new Set(members.flatMap((member) => member.mustSee))] };
 }
 
 /**

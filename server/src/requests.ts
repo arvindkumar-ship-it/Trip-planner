@@ -56,6 +56,7 @@ export function parsePlanRequest(value: unknown, city: City): { trip: TripReques
       heatTolerance: v.number(member.heatTolerance, `${field}.heatTolerance`, 0, 1),
       crowdTolerance: v.number(member.crowdTolerance, `${field}.crowdTolerance`, 0, 1),
       taste: tasteOf(profile),
+      mustSee: v.list(member.mustSee, `${field}.mustSee`, 100, placeId),
     };
   });
   if (members.length === 0) throw new HttpError(400, 'members must list at least one traveller.');

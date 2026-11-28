@@ -260,6 +260,8 @@ function chooseSplit(
     if (!leavers || leavers.length === 0) continue;
 
     const mandatory = leavers.some((member) => !canAccess(member, place));
+    // Nobody is sent away from a place they asked to see (unless they physically cannot go in).
+    if (!mandatory && leavers.some((member) => member.mustSee?.includes(place.id))) continue;
     if (!mandatory && leavers.length > Math.floor(members.length / 2)) continue;
     if (alternative.kind === 'place' && leavers.some((member) => !canAccess(member, context.places.get(alternative.placeId)!))) continue;
 

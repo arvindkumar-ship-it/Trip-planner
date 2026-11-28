@@ -278,6 +278,7 @@ export const api = {
         vegetarian: member.vegetarian,
         heatTolerance: member.heatTolerance,
         crowdTolerance: member.crowdTolerance,
+        mustSee: member.mustSee ?? [],
       })),
     }),
   pricing: () => get<Catalog>('/api/pricing'),

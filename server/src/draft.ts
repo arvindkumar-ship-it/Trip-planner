@@ -23,6 +23,8 @@ export interface DraftMember {
   crowdTolerance: number;
   feelings: Partial<Record<Tag, TagFeeling>>;
   comparisons: Comparison[];
+  /** Places this traveller insists on; absent in older saved trips. */
+  mustSee?: string[];
 }
 
 export interface DraftTrip {
@@ -76,7 +78,10 @@ export function sanitizeDraft(value: unknown): DraftTrip {
     if (!city.places.some((place) => place.id === id)) throw new HttpError(400, `${field} is not a place in ${city.name}.`);
     return id;
   };
-  const members = v.list(json.members, 'draft.members', MAX_MEMBERS, (entry, field) => sanitizeMember(entry, field));
+  const members = v.list(json.members, 'draft.members', MAX_MEMBERS, (entry, field): DraftMember => ({
+    ...sanitizeMember(entry, field),
+    mustSee: v.list(v.object(entry, field).mustSee, `${field}.mustSee`, 100, placeId),
+  }));
   if (members.length === 0) throw new HttpError(400, 'Add at least one traveller.');
   const dayStart = v.string(json.dayStart, 'draft.dayStart', 5);
   const dayEnd = v.string(json.dayEnd, 'draft.dayEnd', 5);
@@ -119,6 +124,7 @@ export function planBodyOf(draft: DraftTrip, depth: Depth) {
       vegetarian: member.vegetarian,
       heatTolerance: member.heatTolerance,
       crowdTolerance: member.crowdTolerance,
+      mustSee: member.mustSee ?? [],
     })),
   };
 }
