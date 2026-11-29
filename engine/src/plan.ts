@@ -48,6 +48,23 @@ export interface PlanDay {
   robustness: Omit<DayRobustness, 'returnP50' | 'returnP90'> & { returnP50: string; returnP90: string };
 }
 
+export type FatigueLevel = 'low' | 'medium' | 'high';
+
+/** A day that asks too much of the group. Numbers only: the words are written where they are shown. */
+export type DayFlag = { kind: 'travel'; minutes: number; limit: number } | { kind: 'activities'; stops: number; limit: number };
+
+export interface DayAssessment {
+  fatigue: FatigueLevel;
+  /** Fatigue points behind the level (see assess.ts). */
+  score: number;
+  flags: DayFlag[];
+}
+
+/** Read-only judgement of a finished plan, one entry per day. Absent on plans saved before it existed. */
+export interface PlanAssessment {
+  days: DayAssessment[];
+}
+
 export interface MemberSummary {
   memberId: string;
   name: string;
@@ -65,4 +82,5 @@ export interface Plan {
   members: MemberSummary[];
   mustSeeMissing: string[];
   search: SearchStats & { simulations: number };
+  assessment?: PlanAssessment;
 }

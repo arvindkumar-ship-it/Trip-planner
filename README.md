@@ -22,6 +22,7 @@ is at Jantar Mantar, Dadi and Mummy take darshan at Govind Dev Ji next door.
 | Why at this hour? | Time-of-day models for temperature, crowds and traffic. Exposed forts move to cool mornings; temples avoid aarti crushes for those who dislike crowds. |
 | Can we split safely? | Family rules: a child always stays with an able-bodied adult, children, teens and anyone with limited mobility never go alone, and a side trip must fit inside the group's visit, travel included. |
 | Will it survive traffic? | Every day is replayed thousands of times with random delays; the plan shows how often every stop still happens and when you are back in 9 days out of 10. |
+| Is any day too much? | Every day gets an estimated effort (easy, full or heavy) from road time, early starts, late returns, stops, effort, heat and who is in the group, and a warning when a day has more than 5 hours on the road or more stops than the most relaxed person enjoys. It only tells you: nothing in the plan is changed. |
 | Can I trust it? | Every stop carries plain reasons computed from the same numbers the optimizer used. No language model writes the explanations. |
 
 ## How it works

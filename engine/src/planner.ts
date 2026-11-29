@@ -1,3 +1,4 @@
+import { assessPlan } from './assess';
 import { distanceKm } from './environment';
 import { describeDay } from './explain';
 import { SIDE_TRIP_RADIUS_KM, type DayEvaluation } from './groupDay';
@@ -64,6 +65,7 @@ export function planTrip(city: City, request: TripRequest, depth: Depth): Plan {
     members: summarizeMembers(request, evaluations, places),
     mustSeeMissing: [...problem.mustSee].filter((id) => !visited.has(id)),
     search: { ...stats, simulations: samples * best.length },
+    assessment: assessPlan(city, planDays, request.members),
   };
 }
 
