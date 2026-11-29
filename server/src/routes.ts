@@ -1,4 +1,4 @@
-import { findCity } from '@raahgir/catalog';
+import { findCity, type ReplanChange } from '@raahgir/catalog';
 import { config } from './config';
 import { HttpError } from './http';
 import { exchangeCode, googleEnabled, startGoogleFlow } from './google';
@@ -480,6 +480,56 @@ export function buildRouter(): Router {
   r.add('GET', '/api/trips/:id/itinerary', 'user', (ctx) => {
     const version = ctx.url.searchParams.get('version');
     return itineraries.getItinerary(ctx.db, ctx.who, ctx.params.id!, version ? v.integer(Number(version), 'version', 1, 100_000) : undefined);
+  });
+
+  r.add('POST', '/api/trips/:id/itinerary/options', 'user', async (ctx) => {
+    const json = v.object(await ctx.body(), 'body');
+    const cityIds = json.cityIds === undefined ? undefined : v.list(json.cityIds, 'cityIds', 6, (entry, field) => v.string(entry, field, 40));
+    return itineraries.planOptions(ctx.db, ctx.app.pool, ctx.who, ctx.params.id!, cityIds, ctx.ip);
+  });
+
+  r.add('POST', '/api/trips/:id/itinerary', 'user', async (ctx) => {
+    const json = v.object(await ctx.body(), 'body');
+    return new Reply(201, itineraries.startItinerary(ctx.db, ctx.who, ctx.params.id!, v.string(json.optionsId, 'optionsId', 80), v.string(json.pace, 'pace', 20), ctx.ip));
+  });
+
+  r.add('POST', '/api/trips/:id/itinerary/replan', 'user', async (ctx) => {
+    const json = v.object(await ctx.body(), 'body');
+    const change = v.object(json.change, 'change');
+    const kind = v.oneOf(change.kind, 'change.kind', ['too-packed', 'late-start', 'skip-city'] as const);
+    const parsed: ReplanChange =
+      kind === 'late-start'
+        ? { kind, date: v.date(change.date, 'change.date'), delayMinutes: v.integer(change.delayMinutes, 'change.delayMinutes', 30, 360) }
+        : kind === 'skip-city'
+          ? { kind, cityId: v.string(change.cityId, 'change.cityId', 40) }
+          : { kind };
+    return itineraries.requestItineraryReplan(ctx.db, ctx.app.pool, ctx.who, ctx.params.id!, parsed, ctx.ip);
+  });
+
+  r.add('POST', '/api/trips/:id/itinerary/replan/:proposalId/approve', 'user', async (ctx) => {
+    const json = v.object(await ctx.body(), 'body');
+    return itineraries.approveItineraryReplan(ctx.db, ctx.who, ctx.params.id!, ctx.params.proposalId!, v.string(json.alternativeId, 'alternativeId', 10), ctx.ip);
+  });
+
+  r.add('POST', '/api/trips/:id/itinerary/replan/:proposalId/reject', 'user', (ctx) => {
+    itineraries.rejectItineraryReplan(ctx.db, ctx.who, ctx.params.id!, ctx.params.proposalId!, ctx.ip);
+    return { ok: true };
+  });
+
+  r.add('POST', '/api/trips/:id/itinerary/reorder', 'user', async (ctx) => {
+    const json = v.object(await ctx.body(), 'body');
+    return itineraries.reorderItinerary(
+      ctx.db,
+      ctx.who,
+      ctx.params.id!,
+      {
+        date: v.date(json.date, 'date'),
+        order: v.list(json.order, 'order', 60, (entry, field) => v.string(entry, field, 60)),
+        commit: json.commit === true,
+        baseVersion: json.baseVersion === undefined ? undefined : v.integer(json.baseVersion, 'baseVersion', 1, 100_000),
+      },
+      ctx.ip,
+    );
   });
 
   r.add('POST', '/api/trips/:id/itinerary/restore', 'user', async (ctx) => {

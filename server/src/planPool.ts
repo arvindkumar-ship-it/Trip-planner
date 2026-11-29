@@ -1,15 +1,16 @@
 import { Worker } from 'node:worker_threads';
+import type { ItineraryHistory, PacingOption, ReplanChange, ReplanProposal } from '@raahgir/catalog';
 import type { Depth, Plan, TripRequest } from '@raahgir/engine';
 import { HttpError } from './http';
-import type { PlanJob } from './planWorker';
+import type { PlanJob, PlanWork } from './planWorker';
 
 interface Pending {
   job: PlanJob;
-  resolve: (plan: Plan) => void;
+  resolve: (value: any) => void;
   reject: (error: Error) => void;
 }
 
-type WorkerReply = { id: number; plan: Plan } | { id: number; error: string };
+type WorkerReply = { id: number; plan: Plan } | { id: number; result: unknown } | { id: number; error: string; forTraveller?: boolean };
 
 /**
  * A fixed set of worker threads with a bounded queue. Planning takes seconds
@@ -30,11 +31,25 @@ export class PlanPool {
   }
 
   plan(trip: TripRequest, depth: Depth): Promise<Plan> {
+    return this.submit({ kind: 'plan', trip, depth });
+  }
+
+  /** The Relaxed, Balanced and Fast options for a route of cities. */
+  options(trip: TripRequest, cityIds: string[], depth: Depth): Promise<PacingOption[]> {
+    return this.submit({ kind: 'options', trip, cityIds, depth });
+  }
+
+  /** Alternatives for a change the traveller asked for. The history is read, never changed. */
+  replan(history: ItineraryHistory, change: ReplanChange, depth: Depth): Promise<ReplanProposal> {
+    return this.submit({ kind: 'replan', history, change, depth });
+  }
+
+  private submit<T>(work: PlanWork): Promise<T> {
     if (this.queue.length >= this.maxQueue) {
       return Promise.reject(new HttpError(503, 'The planner is busy. Please try again in a minute.'));
     }
-    return new Promise((resolve, reject) => {
-      this.queue.push({ job: { id: this.nextId++, trip, depth }, resolve, reject });
+    return new Promise<T>((resolve, reject) => {
+      this.queue.push({ job: { id: this.nextId++, ...work } as PlanJob, resolve, reject });
       this.dispatch();
     });
   }
@@ -54,7 +69,8 @@ export class PlanPool {
       const pending = this.running.get(reply.id);
       this.running.delete(reply.id);
       if ('plan' in reply) pending?.resolve(reply.plan);
-      else pending?.reject(new Error(reply.error));
+      else if ('result' in reply) pending?.resolve(reply.result);
+      else pending?.reject(reply.forTraveller ? new HttpError(400, reply.error) : new Error(reply.error));
       this.idle.push(worker);
       this.dispatch();
     });

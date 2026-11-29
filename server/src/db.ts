@@ -380,6 +380,23 @@ const MIGRATIONS: string[] = [
     UNIQUE (trip_id, version)
   );
   `,
+  `
+  -- A traveller's own reorder of a day is a version too (source 'edit'). SQLite cannot change a CHECK, so the table is rebuilt.
+  CREATE TABLE itinerary_versions_next (
+    id TEXT PRIMARY KEY,
+    trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+    version INTEGER NOT NULL,
+    source TEXT NOT NULL CHECK (source IN ('initial', 'replan', 'restore', 'edit')),
+    note TEXT NOT NULL,
+    version_json TEXT NOT NULL,
+    created_by TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE (trip_id, version)
+  );
+  INSERT INTO itinerary_versions_next SELECT id, trip_id, version, source, note, version_json, created_by, created_at FROM itinerary_versions;
+  DROP TABLE itinerary_versions;
+  ALTER TABLE itinerary_versions_next RENAME TO itinerary_versions;
+  `,
 ];
 
 function migrate(db: Database) {

@@ -1,18 +1,36 @@
-import { driveText, ReplanError, restoreVersion, type ItineraryHistory, type ItineraryVersion } from '@raahgir/catalog';
+import {
+  approveReplan,
+  CLASSIC_CIRCUIT,
+  commitEdit,
+  driveText,
+  findCity,
+  itineraryMap,
+  previewReorder,
+  ReplanError,
+  restoreVersion,
+  startHistory,
+  type ItineraryHistory,
+  type ItineraryVersion,
+  type PacingOption,
+  type ReplanChange,
+  type ReplanProposal,
+} from '@raahgir/catalog';
 import type { Plan } from '@raahgir/engine';
 import type { Database } from '../db';
-import type { DraftTrip } from '../draft';
+import { planBodyOf, type DraftTrip } from '../draft';
 import { HttpError } from '../http';
+import type { PlanPool } from '../planPool';
+import { parsePlanRequest } from '../requests';
 import { newId, nowIso, parseJson } from '../util';
 import { audit, requirePermission, type Principal } from './accounts';
-import { entitlementOf } from './billing';
+import { checkTripLimits, entitlementOf, finishPlanRun, refundPlanRun, reservePlanRun } from './billing';
 import { cityName, foldLine, icsText, loadTrip, type TripRow } from './trips';
 
 /* ==========================================================================================
  * Multi-city itineraries: saved as versions, shared with the existing share links, and
- * exported as .ics. Nothing here plans or replans: the history comes from the catalog's
- * own functions (startHistory, approveReplan, restoreVersion), so a client can never
- * hand the server a plan to store. Every figure is an estimate and says so.
+ * exported as .ics. The history always comes from the catalog's own functions (startHistory,
+ * approveReplan, restoreVersion, commitEdit), so a client can never hand the server a plan
+ * to store. Every figure is an estimate and says so.
  * ======================================================================================== */
 
 const ESTIMATE_NOTICE = 'Drive times, costs and tiredness are estimates from curated data. They are not live or measured.';
@@ -84,6 +102,8 @@ export function getItinerary(db: Database, principal: Principal, tripId: string,
     tripId: row.id,
     latestVersion: rows[0]!.version,
     current: shown,
+    /** Pins and routes for the map, with every minute an estimate. */
+    map: itineraryMap(full),
     notice: ESTIMATE_NOTICE,
     versions: rows.map((entry) => {
       const parsed = parseJson<ItineraryVersion>(entry.version_json, null as unknown as ItineraryVersion);
@@ -111,6 +131,169 @@ export function restoreItinerary(db: Database, principal: Principal, tripId: str
     if (error instanceof ReplanError) throw new HttpError(404, error.message);
     throw error;
   }
+}
+
+/* ==========================================================================================
+ * Choosing and changing an itinerary through the app. The planner runs in the worker pool and
+ * every result is kept on the server for a while, so what the traveller approves is exactly
+ * what was planned: the browser sends a choice, never a plan. Options and replans spend one
+ * plan from the month's allowance (refunded on failure); a reorder is quick and free.
+ * ======================================================================================== */
+
+const PENDING_MS = 30 * 60_000;
+const PENDING_MAX = 200;
+const pending = new Map<string, { tripId: string; workspaceId: string; expires: number; value: unknown }>();
+
+function keep(principal: Principal, tripId: string, prefix: string, value: unknown): string {
+  const now = Date.now();
+  for (const [id, entry] of pending) if (entry.expires <= now) pending.delete(id);
+  while (pending.size >= PENDING_MAX) pending.delete(pending.keys().next().value as string);
+  const id = newId(prefix);
+  pending.set(id, { tripId, workspaceId: principal.workspace.id, expires: now + PENDING_MS, value });
+  return id;
+}
+
+function take<T>(principal: Principal, tripId: string, id: string): T {
+  const entry = pending.get(id);
+  if (!entry || entry.expires <= Date.now() || entry.tripId !== tripId || entry.workspaceId !== principal.workspace.id) {
+    throw new HttpError(404, 'That choice has expired or was not found. Ask for it again.');
+  }
+  return entry.value as T;
+}
+
+const hasItinerary = (db: Database, tripId: string) => Boolean(db.one('SELECT 1 AS found FROM itinerary_versions WHERE trip_id = ?', [tripId]));
+
+function optionCard(option: PacingOption) {
+  return {
+    pace: option.pace,
+    label: option.label,
+    bases: option.bases,
+    nightsPerBase: option.nightsPerBase,
+    route: option.route.map((base) => ({ cityId: base.cityId, cityName: cityName(base.cityId), nights: base.nights })),
+    activitiesPerDay: option.activitiesPerDay,
+    intercityMinutes: option.intercityMinutes,
+    localTravelMinutes: option.localTravelMinutes,
+    fatigue: option.fatigue,
+    budget: option.budget,
+    bestFor: option.bestFor,
+    tradeOffs: option.tradeOffs,
+    issues: option.issues,
+  };
+}
+
+/** Runs the planner for a trip's chosen cities and keeps the three options until one is chosen. */
+export async function planOptions(db: Database, pool: PlanPool, principal: Principal, tripId: string, cityIds: string[] | undefined, ip: string) {
+  requirePermission(principal, 'trips.write');
+  const row = loadTrip(db, principal, tripId);
+  if (hasItinerary(db, row.id)) throw new HttpError(409, 'This trip already has an itinerary. Use a replan to change it.');
+  const draft = parseJson<DraftTrip | null>(row.draft_json, null);
+  const city = draft && findCity(draft.cityId);
+  if (!draft || !city) throw new HttpError(400, 'This trip has no saved details to plan from.');
+  const ids = cityIds ?? [draft.cityId, ...CLASSIC_CIRCUIT.filter((id) => id !== draft.cityId)];
+  for (const id of ids) if (!findCity(id)) throw new HttpError(400, `${id} is not a city Raahgir plans yet.`);
+
+  checkTripLimits(entitlementOf(db, principal.workspace.id).plan, draft.days, draft.members.length, 'standard');
+  const { trip } = parsePlanRequest(planBodyOf(draft, 'standard'), city);
+
+  const run = reservePlanRun(db, { workspaceId: principal.workspace.id, userId: principal.user.id, apiKeyId: principal.apiKeyId }, 'standard', row.id);
+  const started = Date.now();
+  let options: PacingOption[];
+  try {
+    options = await pool.options(trip, ids, 'standard');
+  } catch (error) {
+    refundPlanRun(db, run.id);
+    throw error;
+  }
+  finishPlanRun(db, run.id, Date.now() - started);
+  audit(db, { workspaceId: principal.workspace.id, userId: principal.user.id, action: 'trip.options', target: row.id, meta: { cities: ids, source: run.source }, ip });
+  return { optionsId: keep(principal, row.id, 'opt', options), options: options.map(optionCard) };
+}
+
+/** Makes the chosen option version 1 of the trip's itinerary. */
+export function startItinerary(db: Database, principal: Principal, tripId: string, optionsId: string, pace: string, ip: string) {
+  requirePermission(principal, 'trips.write');
+  const row = loadTrip(db, principal, tripId);
+  if (hasItinerary(db, row.id)) throw new HttpError(409, 'This trip already has an itinerary. Use a replan to change it.');
+  const option = take<PacingOption[]>(principal, row.id, optionsId).find((entry) => entry.pace === pace);
+  if (!option) throw new HttpError(400, 'Choose Relaxed, Balanced or Fast.');
+  const saved = saveItinerary(db, principal, row.id, startHistory(option, nowIso()), ip);
+  pending.delete(optionsId);
+  return saved;
+}
+
+/** At the traveller's request only: builds 2 to 3 alternatives. Nothing is saved until one is approved. */
+export async function requestItineraryReplan(db: Database, pool: PlanPool, principal: Principal, tripId: string, change: ReplanChange, ip: string) {
+  requirePermission(principal, 'trips.write');
+  const row = loadTrip(db, principal, tripId);
+  const history = loadHistory(db, row.id);
+  if (history.versions.length === 0) throw new HttpError(404, 'This trip has no saved itinerary yet.');
+
+  const run = reservePlanRun(db, { workspaceId: principal.workspace.id, userId: principal.user.id, apiKeyId: principal.apiKeyId }, 'standard', row.id);
+  const started = Date.now();
+  let proposal: ReplanProposal;
+  try {
+    proposal = await pool.replan(history, change, 'standard');
+  } catch (error) {
+    refundPlanRun(db, run.id);
+    throw error;
+  }
+  finishPlanRun(db, run.id, Date.now() - started);
+  audit(db, { workspaceId: principal.workspace.id, userId: principal.user.id, action: 'trip.replan_requested', target: row.id, meta: { change: change.kind, source: run.source }, ip });
+  return {
+    proposalId: keep(principal, row.id, 'rpl', proposal),
+    baseVersion: proposal.baseVersion,
+    change: proposal.change,
+    alternatives: proposal.alternatives.map(({ id, title, why, impact }) => ({ id, title, why, impact })),
+  };
+}
+
+/** The only way a replan changes the trip: the chosen alternative becomes a new version. */
+export function approveItineraryReplan(db: Database, principal: Principal, tripId: string, proposalId: string, alternativeId: string, ip: string) {
+  requirePermission(principal, 'trips.write');
+  const row = loadTrip(db, principal, tripId);
+  const proposal = take<ReplanProposal>(principal, row.id, proposalId);
+  let next: ItineraryHistory;
+  try {
+    next = approveReplan(loadHistory(db, row.id), proposal, alternativeId, nowIso());
+  } catch (error) {
+    if (error instanceof ReplanError) throw new HttpError(409, error.message);
+    throw error;
+  }
+  const saved = saveItinerary(db, principal, row.id, next, ip);
+  pending.delete(proposalId);
+  return saved;
+}
+
+export function rejectItineraryReplan(db: Database, principal: Principal, tripId: string, proposalId: string, ip: string) {
+  requirePermission(principal, 'trips.write');
+  const row = loadTrip(db, principal, tripId);
+  take<ReplanProposal>(principal, row.id, proposalId);
+  pending.delete(proposalId);
+  audit(db, { workspaceId: principal.workspace.id, userId: principal.user.id, action: 'trip.replan_rejected', target: row.id, ip });
+}
+
+/**
+ * A traveller's own new order for one day. Without `commit` it only shows the day and what it
+ * would change; with `commit` (and the version the preview was made on) it adds a version.
+ */
+export function reorderItinerary(db: Database, principal: Principal, tripId: string, input: { date: string; order: string[]; commit: boolean; baseVersion?: number }, ip: string) {
+  requirePermission(principal, 'trips.write');
+  const row = loadTrip(db, principal, tripId);
+  const history = loadHistory(db, row.id);
+  if (history.versions.length === 0) throw new HttpError(404, 'This trip has no saved itinerary yet.');
+  let proposal;
+  try {
+    proposal = previewReorder(history, input.date, input.order);
+  } catch (error) {
+    if (error instanceof ReplanError) throw new HttpError(400, error.message);
+    throw error;
+  }
+  if (!input.commit) {
+    const shown: ItineraryVersion = { ...proposal.version, version: proposal.baseVersion + 1, createdAt: nowIso(), source: 'edit' };
+    return { baseVersion: proposal.baseVersion, date: proposal.date, day: proposal.day, impact: proposal.impact, map: itineraryMap(shown), notice: ESTIMATE_NOTICE };
+  }
+  if (input.baseVersion !== proposal.baseVersion) throw new HttpError(409, 'The itinerary changed after this preview was made. Reorder again.');
+  return saveItinerary(db, principal, row.id, commitEdit(history, proposal, nowIso()), ip);
 }
 
 /* ==========================================================================================
