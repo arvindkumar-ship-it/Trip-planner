@@ -16,6 +16,31 @@ import { udaipur } from './udaipur';
 
 export { DIRECT_ROADS, driveText, intercityLeg, type IntercityLeg } from './intercity';
 export {
+  CLASSIC_CIRCUIT,
+  COST_RATES,
+  planPacingOptions,
+  type FatigueLevel,
+  type PacingId,
+  type PacingOption,
+} from './options';
+export {
+  approveReplan,
+  currentVersion,
+  rejectReplan,
+  ReplanError,
+  requestReplan,
+  restoreVersion,
+  startHistory,
+  summarizePlan,
+  type ItineraryHistory,
+  type ItineraryVersion,
+  type PlanSummary,
+  type ReplanAlternative,
+  type ReplanChange,
+  type ReplanImpact,
+  type ReplanProposal,
+} from './replan';
+export {
   checkRoute,
   evenRoute,
   LONG_TRANSFER_MINUTES,
