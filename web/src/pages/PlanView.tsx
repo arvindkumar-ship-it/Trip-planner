@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Plan, PlanDay, PlanRest, PlanVisit } from '@raahgir/engine';
+import type { DayAssessment, DayFlag, FatigueLevel, Plan, PlanDay, PlanRest, PlanVisit } from '@raahgir/engine';
 import type { CitySummary } from '../api';
 import { Button, MemberChip, Notice, PageIntro, memberTint } from '../components/ui';
 import type { DraftTrip } from '../draft';
@@ -26,6 +26,17 @@ const fitLabel = (fit: number) => (fit >= 40 ? 'Great fit' : fit >= 30 ? 'Good f
 const energyLabel = (percent: number) => (percent >= 60 ? 'Stays fresh all day' : percent >= 35 ? 'Gets a little tired' : 'Runs low on energy');
 const enjoyLabel = (score: number) => (score >= 6.5 ? 'Will love it' : score >= 4.5 ? 'Good fit' : score >= 2.5 ? 'Okay' : 'Just along');
 const crowdLabel = (percent: number) => (percent < 30 ? 'Quiet' : percent < 60 ? 'Moderately busy' : 'Busy');
+
+/** How heavy the day is, in words. The level is an estimate from the engine's own numbers, so it is called one. */
+const FATIGUE_TEXT: Record<FatigueLevel, { band: string; text: string }> = {
+  low: { band: 'sage', text: 'Estimated effort: an easy day for this group.' },
+  medium: { band: 'lavender', text: 'Estimated effort: a full day. Expect everyone to be ready for rest by evening.' },
+  high: { band: 'rose', text: 'Estimated effort: a heavy day for this group. A rest break or one stop fewer would help.' },
+};
+const flagText = (flag: DayFlag) =>
+  flag.kind === 'travel'
+    ? `About ${formatMinutes(flag.minutes)} on the road is a lot for one day. Moving one far stop to another day would ease it.`
+    : `${flag.stops} stops is more than this group usually enjoys in a day. Dropping one would make the day calmer.`;
 
 export function PlanView({ state, draft, city, onEditGroup, onReplan, embedded = false }: PlanViewProps) {
   const [dayIndex, setDayIndex] = useState(0);
@@ -136,7 +147,7 @@ export function PlanView({ state, draft, city, onEditGroup, onReplan, embedded =
         ))}
       </div>
 
-      <DayPlan day={day} names={names} cityName={city.name} pickedBy={pickedBy} placeName={(id) => city.places.find((place) => place.id === id)?.name ?? 'one stop'} />
+      <DayPlan day={day} assessment={plan.assessment?.days[Math.min(dayIndex, plan.days.length - 1)]} names={names} cityName={city.name} pickedBy={pickedBy} placeName={(id) => city.places.find((place) => place.id === id)?.name ?? 'one stop'} />
 
       <p className="search-note meta">
         Searched {plan.search.iterations.toLocaleString('en-IN')} rounds and {plan.search.dayEvaluations.toLocaleString('en-IN')} day variants,
@@ -146,7 +157,22 @@ export function PlanView({ state, draft, city, onEditGroup, onReplan, embedded =
   );
 }
 
-function DayPlan({ day, names, cityName, pickedBy, placeName }: { day: PlanDay; names: string[]; cityName: string; pickedBy: (placeId: string) => string[]; placeName: (id: string) => string }) {
+function DayPlan({
+  day,
+  assessment,
+  names,
+  cityName,
+  pickedBy,
+  placeName,
+}: {
+  day: PlanDay;
+  /** Absent on plans saved before the day assessment existed. */
+  assessment?: DayAssessment;
+  names: string[];
+  cityName: string;
+  pickedBy: (placeId: string) => string[];
+  placeName: (id: string) => string;
+}) {
   const { robustness } = day;
   const onTime = Math.round(robustness.allStopsProbability * 100);
 
@@ -177,6 +203,17 @@ function DayPlan({ day, names, cityName, pickedBy, placeName }: { day: PlanDay; 
         {onTime >= 90 ? `Safe plan: it holds up even on slow ${cityName} traffic days.` : onTime >= 80 ? `Mostly safe: only a very slow ${cityName} traffic day could cost a stop.` : `Tight day: slow ${cityName} traffic can cost a stop, so leave on time.`}
         {robustness.fragileStop && onTime < 90 ? ` Most at risk: ${placeName(robustness.fragileStop.placeId)}.` : ''}
       </p>
+
+      {assessment ? (
+        <>
+          <p className={`robustness rg-band rg-band--${FATIGUE_TEXT[assessment.fatigue].band}`}>{FATIGUE_TEXT[assessment.fatigue].text}</p>
+          {assessment.flags.map((flag) => (
+            <Notice key={flag.kind} tone="warning">
+              {flagText(flag)}
+            </Notice>
+          ))}
+        </>
+      ) : null}
 
       <ol className="timeline rg-route">
         {day.items.map((item, index) => (
