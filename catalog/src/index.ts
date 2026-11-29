@@ -15,6 +15,21 @@ import { shekhawati } from './shekhawati';
 import { udaipur } from './udaipur';
 
 export { DIRECT_ROADS, driveText, intercityLeg, type IntercityLeg } from './intercity';
+export {
+  checkRoute,
+  evenRoute,
+  LONG_TRANSFER_MINUTES,
+  maxBases,
+  MIN_NIGHTS_PER_BASE,
+  planMultiCity,
+  RouteError,
+  tripDays,
+  type MultiCityPlan,
+  type RouteBase,
+  type RouteIssue,
+  type RouteLeg,
+  type Transfer,
+} from './route';
 
 /**
  * Every city Raahgir plans, in the order the city picker shows them: Jaipur
