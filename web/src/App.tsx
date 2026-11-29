@@ -6,7 +6,7 @@ import { Loading } from './components/kit';
 import { Landing } from './pages/marketing/Landing';
 import { Pricing } from './pages/marketing/Pricing';
 import { Agencies, NotFound, Privacy, Terms } from './pages/marketing/Info';
-import { AcceptInvite, ForgotPassword, Login, ResetPassword, Signup, VerifyEmail } from './pages/auth/AuthPages';
+import { AcceptInvite, ForgotPassword, GoogleDone, Login, ResetPassword, Signup, VerifyEmail } from './pages/auth/AuthPages';
 import { TryPlanner } from './pages/Planner';
 import { SharedTrip } from './pages/Shared';
 import { Dashboard } from './pages/app/Dashboard';
@@ -33,6 +33,7 @@ const AUTH: Record<string, () => ReactNode> = {
   '/reset-password': () => <ResetPassword />,
   '/verify-email': () => <VerifyEmail />,
   '/invite': () => <AcceptInvite />,
+  '/auth/google/done': () => <GoogleDone />,
 };
 
 function appPage(path: string): ReactNode | null {

@@ -944,6 +944,34 @@ textarea.input,
   align-self: center;
   font-size: 14px;
 }
+.auth__google {
+  gap: var(--space-3);
+  text-decoration: none;
+  background: var(--surface);
+  color: var(--text-primary);
+  border-color: var(--rg-border);
+}
+.auth__google:hover {
+  background: var(--surface-secondary);
+}
+.auth__divider {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--text-muted);
+  font-size: 14px;
+}
+.auth__divider::before,
+.auth__divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--rg-border);
+}
+.auth__legal {
+  margin: 0;
+  text-align: center;
+}
 .auth__aside {
   display: grid;
   place-items: center;

@@ -63,7 +63,7 @@ Raahgir is a full SaaS around the planning engine:
 | Surface | What is there |
 | --- | --- |
 | Marketing site | Landing page (`/`), pricing with a full limits table (`/pricing`), agency page with API example (`/agencies`), privacy and terms, and `/try` to plan without an account (standard depth, up to 3 days, rate-limited per visitor). A tried plan is saved as the first trip on sign-up. |
-| Accounts | Sign up, sign in, sign out, forgot and reset password, email verification, invitations. Sessions are random tokens in an `HttpOnly; SameSite=Lax` cookie, stored as SHA-256 and revocable. Passwords use scrypt. |
+| Accounts | Sign in with Google (optional, server-side OAuth code + PKCE), sign up, sign in, sign out, forgot and reset password, email verification, invitations. Sessions are random tokens in an `HttpOnly; SameSite=Lax` cookie, stored as SHA-256 and revocable. Passwords use scrypt. |
 | Profile | Name, mobile, home city, about, veg default, mail preference; download all your data as JSON; delete your account (DPDP Act 2023: access and erasure). |
 | Security | Change password (signs out other devices), list signed-in devices, sign one or all of them out. |
 | Workspaces | Each person has a personal workspace and can create agency workspaces. Roles: owner, admin, planner, viewer. Invite by email (link also shown to copy), change roles, remove, leave, transfer ownership, delete. Seats are counted against the plan, pending invites included. |
@@ -148,6 +148,19 @@ One process, one SQLite file. On Railway or Render: build `npm install && npm ru
 start `npm start`, mount a volume and point `RAAHGIR_DB` at it, set `NODE_ENV=production`,
 `TRUST_PROXY=1`, `RAAHGIR_PUBLIC_URL`, the Razorpay keys and webhook secret, and add the
 webhook in the Razorpay dashboard for `payment.captured` and `order.paid`.
+
+### Sign in with Google
+
+Free, no card: an OAuth client in Google Cloud Console needs no billing account. Set `GOOGLE_CLIENT_ID` and
+`GOOGLE_CLIENT_SECRET`; the "Continue with Google" button appears on `/login` and `/signup` only when both are set.
+
+1. Console → APIs & Services → **OAuth consent screen**: app name, support email, authorized domain, links to `/privacy` and `/terms`. Scopes `openid`, `email`, `profile` only. Set **Publishing status → In production**; with only those scopes no Google review is needed, and any Google account can then sign in (in *Testing* only up to 100 listed test users can).
+2. **Credentials → OAuth client ID → Web application**. Authorized redirect URI: `RAAHGIR_PUBLIC_URL` + `/api/auth/google/callback` (add `http://localhost:5173/api/auth/google/callback` for development too). It must match exactly.
+3. Put the two values in the server's environment (Render) and redeploy.
+
+How it works: `GET /api/auth/google/start` sets a short-lived HttpOnly cookie (state + PKCE verifier) and redirects to Google; `GET /api/auth/google/callback` checks the state, exchanges the code, requires a verified email, finds the account by Google id (or links an existing one by email) or creates it, starts the usual `rg_session` session and lands on `/auth/google/done`, which finishes the browser side (a plan tried before sign-up still becomes the first trip). No Google script is loaded, so the CSP is unchanged.
+
+Google-only accounts have no password (`password_hash = '!'`). They can set one under Security, and confirm account deletion by typing their email. If someone had registered an address by password without ever verifying it and its real owner later signs in with Google, the password is wiped and its sessions are ended before the accounts are linked.
 
 ### API
 

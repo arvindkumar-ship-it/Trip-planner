@@ -359,6 +359,12 @@ const MIGRATIONS: string[] = [
     granted_at TEXT NOT NULL
   );
   `,
+  `
+  -- Sign in with Google. sub is Google's stable id for the person (emails can change). Accounts made this way
+  -- have no password: password_hash stays '!', which verifyPassword never accepts.
+  ALTER TABLE users ADD COLUMN google_sub TEXT;
+  CREATE UNIQUE INDEX users_google_sub ON users(google_sub) WHERE google_sub IS NOT NULL;
+  `,
 ];
 
 function migrate(db: Database) {

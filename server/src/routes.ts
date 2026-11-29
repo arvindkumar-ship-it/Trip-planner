@@ -1,6 +1,7 @@
 import { findCity } from '@raahgir/catalog';
 import { config } from './config';
 import { HttpError } from './http';
+import { exchangeCode, googleEnabled, startGoogleFlow } from './google';
 import { publicCatalog } from './plans';
 import { parsePlanRequest } from './requests';
 import { Reply, Router, SESSION_COOKIE, type Ctx } from './router';
@@ -33,6 +34,8 @@ function sessionPayload(ctx: Ctx) {
       defaultVegetarian: Boolean(user.default_vegetarian),
       marketingOptIn: Boolean(user.marketing_opt_in),
       emailVerified: Boolean(user.email_verified_at),
+      hasPassword: accounts.hasPassword(user),
+      googleLinked: Boolean(user.google_sub),
       createdAt: user.created_at,
       isPlatformAdmin,
     },
@@ -70,6 +73,14 @@ function stampSignup(ctx: Ctx, userId: string) {
   ]);
 }
 
+
+/** Same-site paths only, and no backslash tricks ("/\evil.com" is read as "//evil.com" by browsers). */
+const safeNext = (value: unknown, fallback = '/app') =>
+  typeof value === 'string' && value.startsWith('/') && !value.startsWith('//') && !value.includes('\\') && value.length <= 300 ? value : fallback;
+
+const OAUTH_COOKIE = 'rg_oauth';
+const redirect = (to: string) => new Reply(302, '', 'text/plain; charset=utf-8', { Location: to });
+
 const role = (value: unknown, field: string) => v.oneOf(value, field, ['admin', 'planner', 'viewer'] as const);
 const depthOf = (value: unknown) => v.depth(value, 'depth');
 
@@ -79,7 +90,7 @@ export function buildRouter(): Router {
   /* ---------------- Public ---------------- */
 
   r.add('GET', '/api/health', 'public', () => ({ ok: true }));
-  r.add('GET', '/api/config', 'public', () => ({ payments: config.payments.mode, razorpayKeyId: config.payments.mode === 'razorpay' ? config.payments.keyId : null }));
+  r.add('GET', '/api/config', 'public', () => ({ google: googleEnabled(), payments: config.payments.mode, razorpayKeyId: config.payments.mode === 'razorpay' ? config.payments.keyId : null }));
   r.add('GET', '/api/pricing', 'public', () => publicCatalog());
   r.add('GET', '/api/cities', 'public', () => listCities());
   r.add('POST', '/api/taste/next', 'public', async (ctx) => nextQuestion(await ctx.body()));
@@ -151,6 +162,48 @@ export function buildRouter(): Router {
     return sessionPayload(ctx);
   });
 
+  /* "Sign in with Google": authorization code + PKCE, all on the server. The browser just follows redirects. */
+
+  r.add('GET', '/api/auth/google/start', 'public', (ctx) => {
+    limits.oauth.hit(`google:${ctx.ip}`);
+    if (!googleEnabled()) return redirect('/login?error=google_off');
+    const flow = startGoogleFlow();
+    // Empty when absent or unsafe, so the callback can pick the right default (new accounts get ?welcome=1).
+    const next = safeNext(ctx.url.searchParams.get('next'), '');
+    ctx.setCookie(OAUTH_COOKIE, Buffer.from(JSON.stringify({ state: flow.state, verifier: flow.verifier, next })).toString('base64url'), 10 * 60);
+    return redirect(flow.url);
+  });
+
+  r.add('GET', '/api/auth/google/callback', 'public', async (ctx) => {
+    limits.oauth.hit(`google:${ctx.ip}`);
+    const failTo = (code: string) => redirect(`/login?error=${encodeURIComponent(code)}`);
+    ctx.setCookie(OAUTH_COOKIE, '', 0); // single use, whatever happens next
+    if (!googleEnabled()) return failTo('google_off');
+    if (ctx.url.searchParams.get('error')) return failTo('google_denied');
+
+    let saved: { state?: string; verifier?: string; next?: string } = {};
+    try {
+      saved = JSON.parse(Buffer.from(ctx.cookies[OAUTH_COOKIE] ?? '', 'base64url').toString('utf8')) as typeof saved;
+    } catch {
+      // Missing or damaged cookie: handled below.
+    }
+    const state = ctx.url.searchParams.get('state');
+    const code = ctx.url.searchParams.get('code');
+    if (!saved.state || !saved.verifier || !state || state !== saved.state || !code) return failTo('google_state');
+
+    try {
+      const profile = await exchangeCode(code, saved.verifier);
+      const { user, workspace, created } = accounts.signInWithGoogle(ctx.db, profile, ctx.ip);
+      startSession(ctx, user.id, workspace.id);
+      if (created) stampSignup(ctx, user.id);
+      // The page finishes the job in the browser (it may hold a plan tried before sign-up), then goes on to `next`.
+      return redirect(`/auth/google/done?next=${encodeURIComponent(safeNext(saved.next, created ? '/app?welcome=1' : '/app'))}`);
+    } catch (error) {
+      if (!(error instanceof HttpError)) console.error(error);
+      return failTo(error instanceof HttpError && error.code ? error.code : 'google_failed');
+    }
+  });
+
   r.add('POST', '/api/auth/logout', 'optional', (ctx) => {
     if (ctx.principal?.sessionId) accounts.revokeSession(ctx.db, ctx.principal.sessionId);
     ctx.setCookie(SESSION_COOKIE, '', 0);
@@ -208,7 +261,8 @@ export function buildRouter(): Router {
 
   r.add('POST', '/api/me/password', 'user', async (ctx) => {
     const json = v.object(await ctx.body(), 'body');
-    const revoked = await accounts.changePassword(ctx.db, ctx.who, v.password(json.currentPassword, 'currentPassword'), v.password(json.newPassword, 'newPassword'), ctx.ip);
+    const current = accounts.hasPassword(ctx.who.user) ? v.password(json.currentPassword, 'currentPassword') : '';
+    const revoked = await accounts.changePassword(ctx.db, ctx.who, current, v.password(json.newPassword, 'newPassword'), ctx.ip);
     return { ok: true, revokedSessions: revoked };
   });
 
@@ -238,7 +292,8 @@ export function buildRouter(): Router {
 
   r.add('POST', '/api/me/delete', 'user', async (ctx) => {
     const json = v.object(await ctx.body(), 'body');
-    await accounts.deleteAccount(ctx.db, ctx.who, v.password(json.password, 'password'), ctx.ip);
+    const confirmation = accounts.hasPassword(ctx.who.user) ? v.password(json.password, 'password') : v.string(json.confirmEmail, 'confirmEmail', 254);
+    await accounts.deleteAccount(ctx.db, ctx.who, confirmation, ctx.ip);
     ctx.setCookie(SESSION_COOKIE, '', 0);
     return { ok: true };
   });

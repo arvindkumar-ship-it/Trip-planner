@@ -86,6 +86,7 @@ export const limits = {
   login: new RateLimiter(8, 15 * 60_000),
   signup: new RateLimiter(6, 60 * 60_000),
   recovery: new RateLimiter(5, 60 * 60_000),
+  oauth: new RateLimiter(30, 15 * 60_000),
   anonymousPlan: new RateLimiter(5, 60 * 60_000),
   apiKey: new RateLimiter(60, 60_000),
   sharedView: new RateLimiter(120, 60_000),

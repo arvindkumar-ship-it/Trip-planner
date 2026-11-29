@@ -79,6 +79,9 @@ export interface Session {
     defaultVegetarian: boolean;
     marketingOptIn: boolean;
     emailVerified: boolean;
+    /** False for accounts made with Google until they choose to set one. */
+    hasPassword: boolean;
+    googleLinked: boolean;
     createdAt: string;
     isPlatformAdmin: boolean;
   };
@@ -282,7 +285,7 @@ export const api = {
       })),
     }),
   pricing: () => get<Catalog>('/api/pricing'),
-  config: () => get<{ payments: 'razorpay' | 'demo' | 'off'; razorpayKeyId: string | null }>('/api/config'),
+  config: () => get<{ google: boolean; payments: 'razorpay' | 'demo' | 'off'; razorpayKeyId: string | null }>('/api/config'),
   shared: (token: string) => get<SharedTrip>(`/api/share/${encodeURIComponent(token)}`),
 
   /* Auth */
@@ -298,12 +301,13 @@ export const api = {
   /* Me */
   me: () => get<Session>('/api/me'),
   updateMe: (patchBody: Partial<{ name: string; phone: string | null; homeCity: string | null; bio: string | null; defaultVegetarian: boolean; marketingOptIn: boolean }>) => patch<Session>('/api/me', patchBody),
-  changePassword: (currentPassword: string, newPassword: string) => post<{ revokedSessions: number }>('/api/me/password', { currentPassword, newPassword }),
+  changePassword: (currentPassword: string | undefined, newPassword: string) => post<{ revokedSessions: number }>('/api/me/password', { currentPassword, newPassword }),
   resendVerification: () => post('/api/me/resend-verification'),
   sessions: () => get<DeviceSession[]>('/api/me/sessions'),
   revokeSession: (id: string) => del(`/api/me/sessions/${id}`),
   revokeOtherSessions: () => post<{ revoked: number }>('/api/me/sessions/revoke-others'),
-  deleteAccount: (password: string) => post('/api/me/delete', { password }),
+  /** Password for accounts that have one; the account email for accounts that sign in with Google only. */
+  deleteAccount: (confirmation: { password: string } | { confirmEmail: string }) => post('/api/me/delete', confirmation),
 
   /* Workspace */
   createAgency: (name: string) => post<Session>('/api/workspaces', { name }),

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { api, type Session } from '../../api';
 import { Link, navigate, useDocumentTitle, useLocation } from '../../router';
 import { useSession } from '../../session';
@@ -28,6 +28,50 @@ async function afterSignIn(session: Session, next: string) {
   }
   void session;
   navigate(next, { replace: true });
+}
+
+/** Messages for the ?error= codes the server's Google callback sends back to /login. */
+const GOOGLE_ERRORS: Record<string, string> = {
+  google_denied: 'Google sign-in was cancelled. You can try again, or use your email and password.',
+  google_state: 'That sign-in link expired or was opened in a different browser. Please start again.',
+  google_failed: 'Google sign-in could not be completed. Please try again.',
+  google_unreachable: 'Could not reach Google. Please try again in a moment.',
+  google_unverified: 'Your Google account’s email address is not verified, so we cannot use it to sign in.',
+  google_conflict: 'This email is already linked to a different Google account.',
+  google_off: 'Sign in with Google is not turned on yet.',
+  account_disabled: 'This account has been disabled. Contact support@raahgir.in.',
+};
+
+const GoogleG = () => (
+  <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+    <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+    <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+    <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+    <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+  </svg>
+);
+
+/**
+ * "Continue with Google" plus its "or" divider, shown only when the server has Google configured.
+ * A plain link: the whole flow is server-side redirects, so it must be a real navigation, not a client route.
+ */
+function GoogleSignIn({ next, verb = 'Continue' }: { next?: string; verb?: string }) {
+  const [enabled, setEnabled] = useState(false);
+  useEffect(() => {
+    api.config().then((config) => setEnabled(config.google), () => undefined);
+  }, []);
+  if (!enabled) return null;
+  return (
+    <>
+      <a className="button button--secondary auth__submit auth__google" href={`/api/auth/google/start${next ? `?next=${encodeURIComponent(next)}` : ''}`}>
+        <GoogleG />
+        {verb} with Google
+      </a>
+      <div className="auth__divider" role="separator">
+        <span>or use your email</span>
+      </div>
+    </>
+  );
 }
 
 function AuthLayout({ title, subtitle, children, aside }: { title: string; subtitle?: ReactNode; children: ReactNode; aside?: ReactNode }) {
@@ -66,6 +110,7 @@ export function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const next = safeNext(search.get('next'));
+  const googleError = GOOGLE_ERRORS[search.get('error') ?? ''];
 
   useEffect(() => {
     if (session) navigate(next, { replace: true });
@@ -82,6 +127,10 @@ export function Login() {
 
   return (
     <AuthLayout title="Welcome back" subtitle={<>New here? <Link to={`/signup${search.toString() ? `?${search}` : ''}`}>Create a free account</Link></>}>
+      <div className="auth__form">
+        {googleError ? <Notice tone="error">{googleError}</Notice> : null}
+        <GoogleSignIn next={search.get('next') ? next : undefined} />
+      </div>
       <form className="auth__form" onSubmit={submit} noValidate>
         {error ? <Notice tone="error">{error}</Notice> : null}
         <Field label="Email">{(id) => <input id={id} className="input" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />}</Field>
@@ -141,6 +190,12 @@ export function Signup() {
       }
     >
       {fromTry ? <Notice tone="success">Your tried plan will be saved to your account as your first trip.</Notice> : null}
+      <div className="auth__form">
+        <GoogleSignIn verb="Sign up" next={inviteToken ? `/invite?token=${encodeURIComponent(inviteToken)}` : intent === 'agency' ? '/app/settings/workspace?create=agency' : search.get('next') ? safeNext(search.get('next')) : undefined} />
+        <p className="meta auth__legal">
+          By continuing with Google you agree to the <Link to="/terms">terms</Link> and <Link to="/privacy">privacy policy</Link>.
+        </p>
+      </div>
       <form className="auth__form" onSubmit={submit} noValidate>
         {error ? <Notice tone="error">{error}</Notice> : null}
         <Field label="Your name">{(id) => <input id={id} className="input" autoComplete="name" required maxLength={60} value={form.name} onChange={(e) => update({ name: e.target.value })} />}</Field>
@@ -341,6 +396,36 @@ export function AcceptInvite() {
           Create your account
         </Link>
       )}
+    </AuthLayout>
+  );
+}
+
+/**
+ * Where the server's Google callback lands. The session cookie is already set; this page loads it, then runs the
+ * same after-sign-in step as the password forms (a plan tried before sign-up becomes the first saved trip).
+ */
+export function GoogleDone() {
+  useDocumentTitle('Signing you in');
+  const { search } = useLocation();
+  const { set } = useSession();
+  const next = safeNext(search.get('next'));
+  const started = useRef(false);
+
+  useEffect(() => {
+    if (started.current) return; // StrictMode runs effects twice in development
+    started.current = true;
+    api.me().then(
+      (fresh) => {
+        set(fresh);
+        void afterSignIn(fresh, next);
+      },
+      () => navigate('/login?error=google_failed', { replace: true }),
+    );
+  }, [next, set]);
+
+  return (
+    <AuthLayout title="Signing you in…">
+      <Loading />
     </AuthLayout>
   );
 }

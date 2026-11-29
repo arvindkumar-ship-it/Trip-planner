@@ -1,0 +1,928 @@
+diff --git a/.env.example b/.env.example
+index 7839884..416d456 100644
+--- a/.env.example
++++ b/.env.example
+@@ -16,3 +16,14 @@ RAZORPAY_KEY_ID=
+ RAZORPAY_KEY_SECRET=
+ # Dashboard → Settings → Webhooks, events payment.captured and order.paid, URL https://your-domain/api/billing/webhook
+ RAZORPAY_WEBHOOK_SECRET=
++
++# Sign in with Google (optional, free: no billing account or card needed in Google Cloud).
++# Console -> APIs & Services -> Credentials -> Create credentials -> OAuth client ID -> Web application.
++# Authorized redirect URI must equal RAAHGIR_PUBLIC_URL + /api/auth/google/callback, e.g.
++#   http://localhost:5173/api/auth/google/callback   (development)
++#   https://your-app.vercel.app/api/auth/google/callback   (production)
++# OAuth consent screen -> Publishing status -> "In production", so any Google account can sign in
++# (in "Testing" only listed test users can, up to 100). Scopes used: openid, email, profile.
++# The button appears only when both values are set.
++GOOGLE_CLIENT_ID=
++GOOGLE_CLIENT_SECRET=
+diff --git a/README.md b/README.md
+index 7bf4c44..568181a 100644
+--- a/README.md
++++ b/README.md
+@@ -63,7 +63,7 @@ Raahgir is a full SaaS around the planning engine:
+ | Surface | What is there |
+ | --- | --- |
+ | Marketing site | Landing page (`/`), pricing with a full limits table (`/pricing`), agency page with API example (`/agencies`), privacy and terms, and `/try` to plan without an account (standard depth, up to 3 days, rate-limited per visitor). A tried plan is saved as the first trip on sign-up. |
+-| Accounts | Sign up, sign in, sign out, forgot and reset password, email verification, invitations. Sessions are random tokens in an `HttpOnly; SameSite=Lax` cookie, stored as SHA-256 and revocable. Passwords use scrypt. |
++| Accounts | Sign in with Google (optional, server-side OAuth code + PKCE), sign up, sign in, sign out, forgot and reset password, email verification, invitations. Sessions are random tokens in an `HttpOnly; SameSite=Lax` cookie, stored as SHA-256 and revocable. Passwords use scrypt. |
+ | Profile | Name, mobile, home city, about, veg default, mail preference; download all your data as JSON; delete your account (DPDP Act 2023: access and erasure). |
+ | Security | Change password (signs out other devices), list signed-in devices, sign one or all of them out. |
+ | Workspaces | Each person has a personal workspace and can create agency workspaces. Roles: owner, admin, planner, viewer. Invite by email (link also shown to copy), change roles, remove, leave, transfer ownership, delete. Seats are counted against the plan, pending invites included. |
+@@ -149,6 +149,19 @@ start `npm start`, mount a volume and point `RAAHGIR_DB` at it, set `NODE_ENV=pr
+ `TRUST_PROXY=1`, `RAAHGIR_PUBLIC_URL`, the Razorpay keys and webhook secret, and add the
+ webhook in the Razorpay dashboard for `payment.captured` and `order.paid`.
+ 
++### Sign in with Google
++
++Free, no card: an OAuth client in Google Cloud Console needs no billing account. Set `GOOGLE_CLIENT_ID` and
++`GOOGLE_CLIENT_SECRET`; the "Continue with Google" button appears on `/login` and `/signup` only when both are set.
++
++1. Console → APIs & Services → **OAuth consent screen**: app name, support email, authorized domain, links to `/privacy` and `/terms`. Scopes `openid`, `email`, `profile` only. Set **Publishing status → In production**; with only those scopes no Google review is needed, and any Google account can then sign in (in *Testing* only up to 100 listed test users can).
++2. **Credentials → OAuth client ID → Web application**. Authorized redirect URI: `RAAHGIR_PUBLIC_URL` + `/api/auth/google/callback` (add `http://localhost:5173/api/auth/google/callback` for development too). It must match exactly.
++3. Put the two values in the server's environment (Render) and redeploy.
++
++How it works: `GET /api/auth/google/start` sets a short-lived HttpOnly cookie (state + PKCE verifier) and redirects to Google; `GET /api/auth/google/callback` checks the state, exchanges the code, requires a verified email, finds the account by Google id (or links an existing one by email) or creates it, starts the usual `rg_session` session and lands on `/auth/google/done`, which finishes the browser side (a plan tried before sign-up still becomes the first trip). No Google script is loaded, so the CSP is unchanged.
++
++Google-only accounts have no password (`password_hash = '!'`). They can set one under Security, and confirm account deletion by typing their email. If someone had registered an address by password without ever verifying it and its real owner later signs in with Google, the password is wiped and its sessions are ended before the accounts are linked.
++
+ ### API
+ 
+ Engine (public):
+diff --git a/server/src/config.ts b/server/src/config.ts
+index 20e8ded..07b578e 100644
+--- a/server/src/config.ts
++++ b/server/src/config.ts
+@@ -35,6 +35,11 @@ export const config = {
+       .filter(Boolean),
+   ),
+   sessionDays: 30,
++  /** "Sign in with Google": a free OAuth client from Google Cloud Console (no billing needed). Off until both are set. */
++  google: {
++    clientId: env.GOOGLE_CLIENT_ID ?? '',
++    clientSecret: env.GOOGLE_CLIENT_SECRET ?? '',
++  },
+   payments: {
+     mode: paymentsMode(),
+     keyId: env.RAZORPAY_KEY_ID ?? '',
+diff --git a/server/src/db.ts b/server/src/db.ts
+index 7dded3a..1860361 100644
+--- a/server/src/db.ts
++++ b/server/src/db.ts
+@@ -359,6 +359,12 @@ const MIGRATIONS: string[] = [
+     granted_at TEXT NOT NULL
+   );
+   `,
++  `
++  -- Sign in with Google. sub is Google's stable id for the person (emails can change). Accounts made this way
++  -- have no password: password_hash stays '!', which verifyPassword never accepts.
++  ALTER TABLE users ADD COLUMN google_sub TEXT;
++  CREATE UNIQUE INDEX users_google_sub ON users(google_sub) WHERE google_sub IS NOT NULL;
++  `,
+ ];
+ 
+ function migrate(db: Database) {
+diff --git a/server/src/google.ts b/server/src/google.ts
+new file mode 100644
+index 0000000..410f4c4
+--- /dev/null
++++ b/server/src/google.ts
+@@ -0,0 +1,111 @@
++import { createHash, randomBytes } from 'node:crypto';
++import { config } from './config';
++import { HttpError } from './http';
++
++/**
++ * "Sign in with Google" as the standard OAuth 2.0 authorization-code flow with
++ * PKCE, run entirely on the server. The browser only ever follows redirects, so
++ * no Google script is loaded and the page CSP does not change.
++ *
++ * Free: creating an OAuth client in Google Cloud Console needs no billing
++ * account. Scopes are openid, email and profile (non-sensitive), so the consent
++ * screen can be set to "In production" without Google's verification review and
++ * then any Google account may sign in (the 100 test-user cap applies only while
++ * it is in "Testing").
++ */
++
++const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
++const TOKEN_URL = 'https://oauth2.googleapis.com/token';
++
++export const googleEnabled = () => Boolean(config.google.clientId && config.google.clientSecret);
++
++/** Must match, character for character, an "Authorized redirect URI" in Google Cloud Console. */
++export const googleRedirectUri = () => `${config.publicUrl}/api/auth/google/callback`;
++
++const b64url = (buffer: Buffer) => buffer.toString('base64url');
++
++export interface OAuthStart {
++  url: string;
++  /** Kept in a short-lived HttpOnly cookie and compared on the way back. */
++  state: string;
++  verifier: string;
++}
++
++export function startGoogleFlow(): OAuthStart {
++  const state = b64url(randomBytes(24));
++  const verifier = b64url(randomBytes(48));
++  const challenge = b64url(createHash('sha256').update(verifier).digest());
++  const url = new URL(AUTH_URL);
++  url.search = new URLSearchParams({
++    client_id: config.google.clientId,
++    redirect_uri: googleRedirectUri(),
++    response_type: 'code',
++    scope: 'openid email profile',
++    state,
++    code_challenge: challenge,
++    code_challenge_method: 'S256',
++    prompt: 'select_account',
++  }).toString();
++  return { url: url.toString(), state, verifier };
++}
++
++export interface GoogleProfile {
++  sub: string;
++  email: string;
++  name: string;
++}
++
++/**
++ * Swaps the one-time code for tokens and reads the ID token. The token comes
++ * straight from Google's token endpoint over TLS in answer to our own request
++ * (with our client secret and PKCE verifier), so it is not re-verified by
++ * signature; its audience, issuer, expiry and verified-email claim are checked.
++ */
++export async function exchangeCode(code: string, verifier: string): Promise<GoogleProfile> {
++  let response: Response;
++  try {
++    response = await fetch(TOKEN_URL, {
++      method: 'POST',
++      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
++      body: new URLSearchParams({
++        code,
++        client_id: config.google.clientId,
++        client_secret: config.google.clientSecret,
++        redirect_uri: googleRedirectUri(),
++        grant_type: 'authorization_code',
++        code_verifier: verifier,
++      }),
++      signal: AbortSignal.timeout(15_000),
++    });
++  } catch {
++    throw new HttpError(502, 'Could not reach Google. Please try again.', 'google_unreachable');
++  }
++  const json = (await response.json().catch(() => ({}))) as { id_token?: string; error?: string; error_description?: string };
++  if (!response.ok || !json.id_token) {
++    console.error('[google] token exchange failed:', response.status, json.error, json.error_description);
++    throw new HttpError(400, 'Google sign-in could not be completed. Please try again.', 'google_failed');
++  }
++  return profileFromIdToken(json.id_token);
++}
++
++export function profileFromIdToken(idToken: string): GoogleProfile {
++  const bad = () => new HttpError(400, 'Google sign-in could not be completed. Please try again.', 'google_failed');
++  const payload = idToken.split('.')[1];
++  if (!payload) throw bad();
++  let claims: Record<string, unknown>;
++  try {
++    claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as Record<string, unknown>;
++  } catch {
++    throw bad();
++  }
++  const issuerOk = claims.iss === 'https://accounts.google.com' || claims.iss === 'accounts.google.com';
++  const audienceOk = claims.aud === config.google.clientId;
++  const fresh = typeof claims.exp === 'number' && claims.exp * 1000 > Date.now();
++  if (!issuerOk || !audienceOk || !fresh) throw bad();
++  if (typeof claims.sub !== 'string' || !claims.sub || typeof claims.email !== 'string' || !claims.email) throw bad();
++  // An unverified address could belong to someone else: never sign in or link on it.
++  if (claims.email_verified !== true) throw new HttpError(403, 'Your Google account’s email address is not verified.', 'google_unverified');
++  const email = claims.email.trim().toLowerCase();
++  const name = (typeof claims.name === 'string' && claims.name.trim() ? claims.name.trim() : email.split('@')[0]!).slice(0, 60);
++  return { sub: claims.sub, email, name };
++}
+diff --git a/server/src/routes.ts b/server/src/routes.ts
+index d074e93..035f12c 100644
+--- a/server/src/routes.ts
++++ b/server/src/routes.ts
+@@ -1,6 +1,7 @@
+ import { findCity } from '@raahgir/catalog';
+ import { config } from './config';
+ import { HttpError } from './http';
++import { exchangeCode, googleEnabled, startGoogleFlow } from './google';
+ import { publicCatalog } from './plans';
+ import { parsePlanRequest } from './requests';
+ import { Reply, Router, SESSION_COOKIE, type Ctx } from './router';
+@@ -33,6 +34,8 @@ function sessionPayload(ctx: Ctx) {
+       defaultVegetarian: Boolean(user.default_vegetarian),
+       marketingOptIn: Boolean(user.marketing_opt_in),
+       emailVerified: Boolean(user.email_verified_at),
++      hasPassword: accounts.hasPassword(user),
++      googleLinked: Boolean(user.google_sub),
+       createdAt: user.created_at,
+       isPlatformAdmin,
+     },
+@@ -70,6 +73,14 @@ function stampSignup(ctx: Ctx, userId: string) {
+   ]);
+ }
+ 
++
++/** Same-site paths only, and no backslash tricks ("/\evil.com" is read as "//evil.com" by browsers). */
++const safeNext = (value: unknown, fallback = '/app') =>
++  typeof value === 'string' && value.startsWith('/') && !value.startsWith('//') && !value.includes('\\') && value.length <= 300 ? value : fallback;
++
++const OAUTH_COOKIE = 'rg_oauth';
++const redirect = (to: string) => new Reply(302, '', 'text/plain; charset=utf-8', { Location: to });
++
+ const role = (value: unknown, field: string) => v.oneOf(value, field, ['admin', 'planner', 'viewer'] as const);
+ const depthOf = (value: unknown) => v.depth(value, 'depth');
+ 
+@@ -79,7 +90,7 @@ export function buildRouter(): Router {
+   /* ---------------- Public ---------------- */
+ 
+   r.add('GET', '/api/health', 'public', () => ({ ok: true }));
+-  r.add('GET', '/api/config', 'public', () => ({ payments: config.payments.mode, razorpayKeyId: config.payments.mode === 'razorpay' ? config.payments.keyId : null }));
++  r.add('GET', '/api/config', 'public', () => ({ google: googleEnabled(), payments: config.payments.mode, razorpayKeyId: config.payments.mode === 'razorpay' ? config.payments.keyId : null }));
+   r.add('GET', '/api/pricing', 'public', () => publicCatalog());
+   r.add('GET', '/api/cities', 'public', () => listCities());
+   r.add('POST', '/api/taste/next', 'public', async (ctx) => nextQuestion(await ctx.body()));
+@@ -151,6 +162,48 @@ export function buildRouter(): Router {
+     return sessionPayload(ctx);
+   });
+ 
++  /* "Sign in with Google": authorization code + PKCE, all on the server. The browser just follows redirects. */
++
++  r.add('GET', '/api/auth/google/start', 'public', (ctx) => {
++    limits.oauth.hit(`google:${ctx.ip}`);
++    if (!googleEnabled()) return redirect('/login?error=google_off');
++    const flow = startGoogleFlow();
++    // Empty when absent or unsafe, so the callback can pick the right default (new accounts get ?welcome=1).
++    const next = safeNext(ctx.url.searchParams.get('next'), '');
++    ctx.setCookie(OAUTH_COOKIE, Buffer.from(JSON.stringify({ state: flow.state, verifier: flow.verifier, next })).toString('base64url'), 10 * 60);
++    return redirect(flow.url);
++  });
++
++  r.add('GET', '/api/auth/google/callback', 'public', async (ctx) => {
++    limits.oauth.hit(`google:${ctx.ip}`);
++    const failTo = (code: string) => redirect(`/login?error=${encodeURIComponent(code)}`);
++    ctx.setCookie(OAUTH_COOKIE, '', 0); // single use, whatever happens next
++    if (!googleEnabled()) return failTo('google_off');
++    if (ctx.url.searchParams.get('error')) return failTo('google_denied');
++
++    let saved: { state?: string; verifier?: string; next?: string } = {};
++    try {
++      saved = JSON.parse(Buffer.from(ctx.cookies[OAUTH_COOKIE] ?? '', 'base64url').toString('utf8')) as typeof saved;
++    } catch {
++      // Missing or damaged cookie: handled below.
++    }
++    const state = ctx.url.searchParams.get('state');
++    const code = ctx.url.searchParams.get('code');
++    if (!saved.state || !saved.verifier || !state || state !== saved.state || !code) return failTo('google_state');
++
++    try {
++      const profile = await exchangeCode(code, saved.verifier);
++      const { user, workspace, created } = accounts.signInWithGoogle(ctx.db, profile, ctx.ip);
++      startSession(ctx, user.id, workspace.id);
++      if (created) stampSignup(ctx, user.id);
++      // The page finishes the job in the browser (it may hold a plan tried before sign-up), then goes on to `next`.
++      return redirect(`/auth/google/done?next=${encodeURIComponent(safeNext(saved.next, created ? '/app?welcome=1' : '/app'))}`);
++    } catch (error) {
++      if (!(error instanceof HttpError)) console.error(error);
++      return failTo(error instanceof HttpError && error.code ? error.code : 'google_failed');
++    }
++  });
++
+   r.add('POST', '/api/auth/logout', 'optional', (ctx) => {
+     if (ctx.principal?.sessionId) accounts.revokeSession(ctx.db, ctx.principal.sessionId);
+     ctx.setCookie(SESSION_COOKIE, '', 0);
+@@ -208,7 +261,8 @@ export function buildRouter(): Router {
+ 
+   r.add('POST', '/api/me/password', 'user', async (ctx) => {
+     const json = v.object(await ctx.body(), 'body');
+-    const revoked = await accounts.changePassword(ctx.db, ctx.who, v.password(json.currentPassword, 'currentPassword'), v.password(json.newPassword, 'newPassword'), ctx.ip);
++    const current = accounts.hasPassword(ctx.who.user) ? v.password(json.currentPassword, 'currentPassword') : '';
++    const revoked = await accounts.changePassword(ctx.db, ctx.who, current, v.password(json.newPassword, 'newPassword'), ctx.ip);
+     return { ok: true, revokedSessions: revoked };
+   });
+ 
+@@ -238,7 +292,8 @@ export function buildRouter(): Router {
+ 
+   r.add('POST', '/api/me/delete', 'user', async (ctx) => {
+     const json = v.object(await ctx.body(), 'body');
+-    await accounts.deleteAccount(ctx.db, ctx.who, v.password(json.password, 'password'), ctx.ip);
++    const confirmation = accounts.hasPassword(ctx.who.user) ? v.password(json.password, 'password') : v.string(json.confirmEmail, 'confirmEmail', 254);
++    await accounts.deleteAccount(ctx.db, ctx.who, confirmation, ctx.ip);
+     ctx.setCookie(SESSION_COOKIE, '', 0);
+     return { ok: true };
+   });
+diff --git a/server/src/security.ts b/server/src/security.ts
+index 500a4c9..93b524a 100644
+--- a/server/src/security.ts
++++ b/server/src/security.ts
+@@ -86,6 +86,7 @@ export const limits = {
+   login: new RateLimiter(8, 15 * 60_000),
+   signup: new RateLimiter(6, 60 * 60_000),
+   recovery: new RateLimiter(5, 60 * 60_000),
++  oauth: new RateLimiter(30, 15 * 60_000),
+   anonymousPlan: new RateLimiter(5, 60 * 60_000),
+   apiKey: new RateLimiter(60, 60_000),
+   sharedView: new RateLimiter(120, 60_000),
+diff --git a/server/src/services/accounts.ts b/server/src/services/accounts.ts
+index 753385e..4cfe524 100644
+--- a/server/src/services/accounts.ts
++++ b/server/src/services/accounts.ts
+@@ -35,6 +35,7 @@ export interface UserRow {
+   last_ip: string | null;
+   last_country: string | null;
+   last_city: string | null;
++  google_sub: string | null;
+ }
+ 
+ export interface WorkspaceRow {
+@@ -198,6 +199,62 @@ export async function authenticate(db: Database, email: string, password: string
+   return user;
+ }
+ 
++/** Accounts made with Google have no password; '!' is never a valid scrypt hash, so password sign-in cannot match it. */
++export const NO_PASSWORD = '!';
++export const hasPassword = (user: Pick<UserRow, 'password_hash'>) => user.password_hash !== NO_PASSWORD;
++
++/**
++ * Finds or creates the account for a verified Google identity.
++ *  1. Known Google id: that account.
++ *  2. Same email already registered: link it. If that account never proved it owns the address, someone may have
++ *     registered it with a password they know, so the password is wiped and every session ended before linking.
++ *  3. Otherwise: a new account with its personal workspace, email already verified.
++ */
++export function signInWithGoogle(db: Database, profile: { sub: string; email: string; name: string }, ip: string): { user: UserRow; workspace: WorkspaceRow; created: boolean } {
++  const result = db.tx(() => {
++    let user = db.one<UserRow>('SELECT * FROM users WHERE google_sub = ? AND deleted_at IS NULL', [profile.sub]);
++    let created = false;
++
++    if (!user) {
++      const byEmail = findUserByEmail(db, profile.email);
++      if (byEmail) {
++        if (byEmail.google_sub && byEmail.google_sub !== profile.sub) {
++          throw new HttpError(409, 'This email is already linked to a different Google account.', 'google_conflict');
++        }
++        if (!byEmail.email_verified_at) {
++          db.run('UPDATE users SET password_hash = ? WHERE id = ?', [NO_PASSWORD, byEmail.id]);
++          revokeOtherSessions(db, byEmail.id, null);
++        }
++        db.run('UPDATE users SET google_sub = ?, email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?', [profile.sub, nowIso(), byEmail.id]);
++        audit(db, { workspaceId: null, userId: byEmail.id, action: 'account.google_linked', ip });
++        user = findUser(db, byEmail.id)!;
++      } else {
++        const id = newId('usr');
++        db.run('INSERT INTO users (id, email, name, password_hash, google_sub, marketing_opt_in, email_verified_at, created_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?)', [
++          id,
++          profile.email,
++          profile.name,
++          NO_PASSWORD,
++          profile.sub,
++          nowIso(),
++          nowIso(),
++        ]);
++        user = findUser(db, id)!;
++        const workspace = createWorkspace(db, user, `${profile.name.split(' ')[0]}'s trips`, 'personal');
++        audit(db, { workspaceId: workspace.id, userId: id, action: 'account.created', meta: { via: 'google' }, ip });
++        created = true;
++      }
++    }
++
++    if (user.disabled_at) throw new HttpError(403, 'This account has been disabled. Contact support@raahgir.in.', 'account_disabled');
++    const workspace = personalWorkspace(db, user.id);
++    if (!workspace) throw new HttpError(403, 'This account has no workspace. Contact support.');
++    audit(db, { workspaceId: null, userId: user.id, action: 'account.signed_in', meta: { via: 'google' }, ip });
++    return { user, workspace, created };
++  });
++  return result;
++}
++
+ export function personalWorkspace(db: Database, userId: string): WorkspaceRow | undefined {
+   return db.one<WorkspaceRow>(
+     `SELECT w.* FROM workspaces w JOIN memberships m ON m.workspace_id = w.id
+@@ -313,7 +370,8 @@ export function updateProfile(db: Database, userId: string, patch: ProfilePatch)
+ }
+ 
+ export async function changePassword(db: Database, principal: Principal, current: string, next: string, ip: string): Promise<number> {
+-  if (!(await verifyPassword(current, principal.user.password_hash))) throw new HttpError(400, 'Your current password is not right.');
++  // A Google-only account has no password yet: being signed in is proof enough to set its first one.
++  if (hasPassword(principal.user) && !(await verifyPassword(current, principal.user.password_hash))) throw new HttpError(400, 'Your current password is not right.');
+   checkPasswordStrength(next, principal.user.email);
+   const hash = await hashPassword(next);
+   return db.tx(() => {
+@@ -571,8 +629,13 @@ export function exportAccount(db: Database, principal: Principal) {
+   };
+ }
+ 
+-export async function deleteAccount(db: Database, principal: Principal, password: string, ip: string) {
+-  if (!(await verifyPassword(password, principal.user.password_hash))) throw new HttpError(400, 'Your password is not right.');
++/** Confirms with the password, or by typing the account email for accounts that sign in with Google only. */
++export async function deleteAccount(db: Database, principal: Principal, confirmation: string, ip: string) {
++  if (hasPassword(principal.user)) {
++    if (!(await verifyPassword(confirmation, principal.user.password_hash))) throw new HttpError(400, 'Your password is not right.');
++  } else if (normalizeEmail(confirmation) !== normalizeEmail(principal.user.email)) {
++    throw new HttpError(400, 'Type your account email exactly to confirm.');
++  }
+   const userId = principal.user.id;
+   const sharedAgency = db.one<{ name: string }>(
+     `SELECT w.name FROM workspaces w WHERE w.owner_id = ? AND w.kind = 'agency'
+@@ -586,7 +649,7 @@ export async function deleteAccount(db: Database, principal: Principal, password
+     db.run('UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL', [nowIso(), userId]);
+     db.run('DELETE FROM one_time_tokens WHERE user_id = ?', [userId]);
+     // The row stays so audit entries and foreign keys still resolve, without any personal data.
+-    db.run("UPDATE users SET email = ?, name = 'Deleted user', password_hash = '!', phone = NULL, home_city = NULL, bio = NULL, deleted_at = ? WHERE id = ?", [
++    db.run("UPDATE users SET email = ?, name = 'Deleted user', password_hash = '!', google_sub = NULL, phone = NULL, home_city = NULL, bio = NULL, deleted_at = ? WHERE id = ?", [
+       `deleted+${userId}@raahgir.invalid`,
+       nowIso(),
+       userId,
+diff --git a/server/test/saas.test.ts b/server/test/saas.test.ts
+index 39e3345..ed6815d 100644
+--- a/server/test/saas.test.ts
++++ b/server/test/saas.test.ts
+@@ -8,6 +8,8 @@ process.env.RAAHGIR_PAYMENTS = 'demo';
+ process.env.RAZORPAY_WEBHOOK_SECRET = 'whsec_test';
+ process.env.RAAHGIR_LOG_MAIL = '0';
+ process.env.RAAHGIR_RATE_LIMIT = 'off';
++process.env.GOOGLE_CLIENT_ID = 'test-client.apps.googleusercontent.com';
++process.env.GOOGLE_CLIENT_SECRET = 'test-secret';
+ 
+ const { createApp } = await import('../src/app');
+ const { hmacSha256Hex } = await import('../src/util');
+@@ -417,3 +419,164 @@ describe('operator console', () => {
+     assert.equal((await third.call('GET', '/api/admin/live')).status, 404);
+   });
+ });
++
++/* ------------------------------------------------------------------------------------------
++ * Sign in with Google. Google's token endpoint is faked; everything else is the real server.
++ * ---------------------------------------------------------------------------------------- */
++
++const realFetch = globalThis.fetch;
++let nextGoogleToken: { status: number; body: unknown } | null = null;
++let lastTokenRequest: URLSearchParams | null = null;
++globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
++  if (String(input).startsWith('https://oauth2.googleapis.com/token')) {
++    lastTokenRequest = new URLSearchParams(String(init?.body));
++    const answer = nextGoogleToken ?? { status: 400, body: { error: 'invalid_grant' } };
++    return new Response(JSON.stringify(answer.body), { status: answer.status, headers: { 'Content-Type': 'application/json' } });
++  }
++  return realFetch(input, init);
++}) as typeof fetch;
++
++const fakeIdToken = (claims: Record<string, unknown>) => {
++  const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
++  const payload = { iss: 'https://accounts.google.com', aud: process.env.GOOGLE_CLIENT_ID, exp: Math.floor(Date.now() / 1000) + 3600, email_verified: true, ...claims };
++  return `${part({ alg: 'RS256' })}.${part(payload)}.signature`;
++};
++
++/** A browser that does not follow redirects, so each hop can be inspected. */
++class Browser {
++  jar = new Map<string, string>();
++  async get(path: string) {
++    const cookie = [...this.jar].map(([k, v]) => `${k}=${v}`).join('; ');
++    const response = await realFetch(base + path, { redirect: 'manual', headers: cookie ? { cookie } : {} });
++    for (const line of response.headers.getSetCookie()) {
++      const [pair, ...attrs] = line.split(';');
++      const [name, ...rest] = pair!.split('=');
++      const value = rest.join('=');
++      if (attrs.some((a) => /max-age=0/i.test(a)) || value === '') this.jar.delete(name!);
++      else this.jar.set(name!, value);
++    }
++    return { status: response.status, location: response.headers.get('location') ?? '' };
++  }
++  api(method: string, path: string, body?: unknown) {
++    const client = new Client();
++    client.cookie = [...this.jar].map(([k, v]) => `${k}=${v}`).join('; ');
++    return client.call(method, path, body);
++  }
++}
++
++/** Runs start → (Google) → callback and returns where the callback sent the browser. */
++async function googleLogin(browser: Browser, claims: Record<string, unknown>, options: { next?: string; tamperState?: boolean; tokenStatus?: number } = {}) {
++  const start = await browser.get(`/api/auth/google/start${options.next ? `?next=${encodeURIComponent(options.next)}` : ''}`);
++  assert.equal(start.status, 302);
++  const state = new URL(start.location).searchParams.get('state')!;
++  nextGoogleToken = { status: options.tokenStatus ?? 200, body: options.tokenStatus && options.tokenStatus !== 200 ? { error: 'invalid_grant' } : { id_token: fakeIdToken(claims) } };
++  return browser.get(`/api/auth/google/callback?code=abc&state=${options.tamperState ? 'forged' : state}`);
++}
++
++describe('sign in with Google', () => {
++  it('is advertised in /api/config and starts a PKCE authorization-code flow', async () => {
++    assert.equal((await new Client().call('GET', '/api/config')).body.google, true);
++    const browser = new Browser();
++    const start = await browser.get('/api/auth/google/start');
++    assert.equal(start.status, 302);
++    const url = new URL(start.location);
++    assert.equal(url.origin + url.pathname, 'https://accounts.google.com/o/oauth2/v2/auth');
++    assert.equal(url.searchParams.get('client_id'), process.env.GOOGLE_CLIENT_ID);
++    assert.equal(url.searchParams.get('response_type'), 'code');
++    assert.equal(url.searchParams.get('scope'), 'openid email profile');
++    assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
++    assert.ok(url.searchParams.get('code_challenge'));
++    assert.match(url.searchParams.get('redirect_uri')!, /\/api\/auth\/google\/callback$/);
++    assert.ok(browser.jar.has('rg_oauth'));
++  });
++
++  it('creates an account on first sign-in: verified, personal workspace, free plan, no password', async () => {
++    const browser = new Browser();
++    const done = await googleLogin(browser, { sub: 'g-1', email: 'Meera.Sharma@Gmail.com', name: 'Meera Sharma' }, { next: '/app/trips/new' });
++    assert.equal(done.status, 302);
++    assert.equal(done.location, '/auth/google/done?next=%2Fapp%2Ftrips%2Fnew');
++    assert.equal(lastTokenRequest!.get('grant_type'), 'authorization_code');
++    assert.ok(lastTokenRequest!.get('code_verifier'));
++    assert.ok(!browser.jar.has('rg_oauth'), 'the one-time cookie is cleared');
++
++    const me = (await browser.api('GET', '/api/me')).body;
++    assert.equal(me.user.email, 'meera.sharma@gmail.com');
++    assert.equal(me.user.emailVerified, true);
++    assert.equal(me.user.hasPassword, false);
++    assert.equal(me.user.googleLinked, true);
++    assert.equal(me.workspace.kind, 'personal');
++    assert.equal(me.entitlement.planId, 'free');
++  });
++
++  it('signs the same person into the same account next time, even if their Google email changed', async () => {
++    const first = await googleLogin(new Browser(), { sub: 'g-2', email: 'ravi@gmail.com', name: 'Ravi' });
++    assert.equal(first.status, 302);
++    const again = new Browser();
++    const done = await googleLogin(again, { sub: 'g-2', email: 'ravi.new@gmail.com', name: 'Ravi' });
++    assert.equal(done.location, '/auth/google/done?next=%2Fapp');
++    assert.equal((await again.api('GET', '/api/me')).body.user.email, 'ravi@gmail.com');
++  });
++
++  it('refuses a forged state, a denial, a failed exchange, a wrong audience and an unverified email', async () => {
++    const cases: Array<[string, Awaited<ReturnType<typeof googleLogin>>]> = [
++      ['google_state', await googleLogin(new Browser(), { sub: 'x1', email: 'a@gmail.com' }, { tamperState: true })],
++      ['google_failed', await googleLogin(new Browser(), { sub: 'x2', email: 'b@gmail.com' }, { tokenStatus: 400 })],
++      ['google_failed', await googleLogin(new Browser(), { sub: 'x3', email: 'c@gmail.com', aud: 'someone-elses-client' })],
++      ['google_failed', await googleLogin(new Browser(), { sub: 'x4', email: 'd@gmail.com', exp: 1 })],
++      ['google_unverified', await googleLogin(new Browser(), { sub: 'x5', email: 'e@gmail.com', email_verified: false })],
++    ];
++    for (const [code, result] of cases) assert.equal(result.location, `/login?error=${code}`);
++
++    const denied = new Browser();
++    await denied.get('/api/auth/google/start');
++    assert.equal((await denied.get('/api/auth/google/callback?error=access_denied')).location, '/login?error=google_denied');
++    // A callback with no cookie at all (someone else's link) is refused too.
++    assert.equal((await new Browser().get('/api/auth/google/callback?code=abc&state=whatever')).location, '/login?error=google_state');
++    assert.equal((await new Client().call('POST', '/api/auth/login', { email: 'e@gmail.com', password: 'whatever-123' })).status, 401);
++  });
++
++  it('never redirects off-site after sign-in', async () => {
++    for (const [index, next] of ['//evil.example', 'https://evil.example', '/\\evil.example'].entries()) {
++      const done = await googleLogin(new Browser(), { sub: `open-${index}`, email: `open${index}@gmail.com`, name: 'Open Redirect' }, { next });
++      assert.equal(done.location, '/auth/google/done?next=%2Fapp%3Fwelcome%3D1', next);
++    }
++  });
++
++  it('links an existing, verified password account without touching its password', async () => {
++    const { client } = await signedUp('verified@example.com');
++    const user = instance.app.db.one<{ id: string }>("SELECT id FROM users WHERE email = 'verified@example.com'")!;
++    instance.app.db.run("UPDATE users SET email_verified_at = '2026-01-01T00:00:00.000Z' WHERE id = ?", [user.id]);
++    const browser = new Browser();
++    await googleLogin(browser, { sub: 'g-link-1', email: 'verified@example.com', name: 'Arvind' });
++    assert.equal((await browser.api('GET', '/api/me')).body.user.googleLinked, true);
++    assert.equal((await new Client().call('POST', '/api/auth/login', { email: 'verified@example.com', password: 'jaipur-trip-2026' })).status, 200);
++    assert.equal((await client.call('GET', '/api/me')).status, 200, 'their other sessions stay');
++  });
++
++  it('linking an UNVERIFIED password account wipes that password and its sessions (pre-registration takeover)', async () => {
++    const { client: attacker } = await signedUp('victim@gmail.com', 'Attacker');
++    const browser = new Browser();
++    await googleLogin(browser, { sub: 'g-victim', email: 'victim@gmail.com', name: 'Real Victim' });
++    assert.equal((await new Client().call('POST', '/api/auth/login', { email: 'victim@gmail.com', password: 'jaipur-trip-2026' })).status, 401);
++    assert.equal((await attacker.call('GET', '/api/me')).status, 401, 'the registrant’s session is gone');
++    assert.equal((await browser.api('GET', '/api/me')).body.user.email, 'victim@gmail.com');
++  });
++
++  it('lets a Google-only account set a first password, and delete itself by typing its email', async () => {
++    const browser = new Browser();
++    await googleLogin(browser, { sub: 'g-pw', email: 'nopass@gmail.com', name: 'No Pass' });
++    assert.equal((await browser.api('POST', '/api/me/password', { newPassword: 'short' })).status, 400);
++    const set = await browser.api('POST', '/api/me/password', { newPassword: 'a-long-first-password' });
++    assert.equal(set.status, 200, JSON.stringify(set.body));
++    assert.equal((await new Client().call('POST', '/api/auth/login', { email: 'nopass@gmail.com', password: 'a-long-first-password' })).status, 200);
++
++    const gone = new Browser();
++    await googleLogin(gone, { sub: 'g-del', email: 'bye@gmail.com', name: 'Bye' });
++    assert.equal((await gone.api('POST', '/api/me/delete', { confirmEmail: 'wrong@gmail.com' })).status, 400);
++    assert.equal((await gone.api('POST', '/api/me/delete', { confirmEmail: 'BYE@gmail.com' })).status, 200);
++    // The same Google account can come back and starts fresh.
++    const back = new Browser();
++    await googleLogin(back, { sub: 'g-del', email: 'bye@gmail.com', name: 'Bye' });
++    assert.equal((await back.api('GET', '/api/me')).status, 200);
++  });
++});
+diff --git a/web/src/App.tsx b/web/src/App.tsx
+index ebd7efb..d92b779 100644
+--- a/web/src/App.tsx
++++ b/web/src/App.tsx
+@@ -6,7 +6,7 @@ import { Loading } from './components/kit';
+ import { Landing } from './pages/marketing/Landing';
+ import { Pricing } from './pages/marketing/Pricing';
+ import { Agencies, NotFound, Privacy, Terms } from './pages/marketing/Info';
+-import { AcceptInvite, ForgotPassword, Login, ResetPassword, Signup, VerifyEmail } from './pages/auth/AuthPages';
++import { AcceptInvite, ForgotPassword, GoogleDone, Login, ResetPassword, Signup, VerifyEmail } from './pages/auth/AuthPages';
+ import { TryPlanner } from './pages/Planner';
+ import { SharedTrip } from './pages/Shared';
+ import { Dashboard } from './pages/app/Dashboard';
+@@ -33,6 +33,7 @@ const AUTH: Record<string, () => ReactNode> = {
+   '/reset-password': () => <ResetPassword />,
+   '/verify-email': () => <VerifyEmail />,
+   '/invite': () => <AcceptInvite />,
++  '/auth/google/done': () => <GoogleDone />,
+ };
+ 
+ function appPage(path: string): ReactNode | null {
+diff --git a/web/src/api.ts b/web/src/api.ts
+index d320184..009677f 100644
+--- a/web/src/api.ts
++++ b/web/src/api.ts
+@@ -79,6 +79,9 @@ export interface Session {
+     defaultVegetarian: boolean;
+     marketingOptIn: boolean;
+     emailVerified: boolean;
++    /** False for accounts made with Google until they choose to set one. */
++    hasPassword: boolean;
++    googleLinked: boolean;
+     createdAt: string;
+     isPlatformAdmin: boolean;
+   };
+@@ -282,7 +285,7 @@ export const api = {
+       })),
+     }),
+   pricing: () => get<Catalog>('/api/pricing'),
+-  config: () => get<{ payments: 'razorpay' | 'demo' | 'off'; razorpayKeyId: string | null }>('/api/config'),
++  config: () => get<{ google: boolean; payments: 'razorpay' | 'demo' | 'off'; razorpayKeyId: string | null }>('/api/config'),
+   shared: (token: string) => get<SharedTrip>(`/api/share/${encodeURIComponent(token)}`),
+ 
+   /* Auth */
+@@ -298,12 +301,13 @@ export const api = {
+   /* Me */
+   me: () => get<Session>('/api/me'),
+   updateMe: (patchBody: Partial<{ name: string; phone: string | null; homeCity: string | null; bio: string | null; defaultVegetarian: boolean; marketingOptIn: boolean }>) => patch<Session>('/api/me', patchBody),
+-  changePassword: (currentPassword: string, newPassword: string) => post<{ revokedSessions: number }>('/api/me/password', { currentPassword, newPassword }),
++  changePassword: (currentPassword: string | undefined, newPassword: string) => post<{ revokedSessions: number }>('/api/me/password', { currentPassword, newPassword }),
+   resendVerification: () => post('/api/me/resend-verification'),
+   sessions: () => get<DeviceSession[]>('/api/me/sessions'),
+   revokeSession: (id: string) => del(`/api/me/sessions/${id}`),
+   revokeOtherSessions: () => post<{ revoked: number }>('/api/me/sessions/revoke-others'),
+-  deleteAccount: (password: string) => post('/api/me/delete', { password }),
++  /** Password for accounts that have one; the account email for accounts that sign in with Google only. */
++  deleteAccount: (confirmation: { password: string } | { confirmEmail: string }) => post('/api/me/delete', confirmation),
+ 
+   /* Workspace */
+   createAgency: (name: string) => post<Session>('/api/workspaces', { name }),
+diff --git a/web/src/pages/app/Settings.tsx b/web/src/pages/app/Settings.tsx
+index be3da1c..d1e9ba1 100644
+--- a/web/src/pages/app/Settings.tsx
++++ b/web/src/pages/app/Settings.tsx
+@@ -113,6 +113,8 @@ export function Profile() {
+ 
+ function DeleteAccount({ onClose }: { onClose: () => void }) {
+   const { set } = useSession();
++  const user = useSignedIn().user;
++  // Accounts made with Google have no password: they confirm by typing their email instead.
+   const [password, setPassword] = useState('');
+   const { busy, error, run } = useAction();
+   return (
+@@ -128,7 +130,7 @@ function DeleteAccount({ onClose }: { onClose: () => void }) {
+             disabled={!password}
+             onClick={() =>
+               void run(async () => {
+-                await api.deleteAccount(password);
++                await api.deleteAccount(user.hasPassword ? { password } : { confirmEmail: password });
+                 set(null);
+                 navigate('/');
+               })
+@@ -141,7 +143,11 @@ function DeleteAccount({ onClose }: { onClose: () => void }) {
+     >
+       <p>Your personal workspace, its trips, family profiles and share links are deleted, and you are signed out everywhere. Payment records are kept for accounting, without your name.</p>
+       {error ? <Notice tone="error">{error}</Notice> : null}
+-      <Field label="Type your password to confirm">{(id) => <input id={id} className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />}</Field>
++      {user.hasPassword ? (
++        <Field label="Type your password to confirm">{(id) => <input id={id} className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />}</Field>
++      ) : (
++        <Field label={`Type your email (${user.email}) to confirm`}>{(id) => <input id={id} className="input" type="email" autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} />}</Field>
++      )}
+     </Modal>
+   );
+ }
+@@ -152,6 +158,8 @@ function DeleteAccount({ onClose }: { onClose: () => void }) {
+ 
+ export function Security() {
+   useDocumentTitle('Security');
++  const { user } = useSignedIn();
++  const { refresh } = useSession();
+   const sessions = useLoad<DeviceSession[]>(api.sessions);
+   const [current, setCurrent] = useState('');
+   const [next, setNext] = useState('');
+@@ -163,8 +171,12 @@ export function Security() {
+       <SettingsHeading title="Security" description="Your password and the devices signed in to your account." />
+       <section className="panel rg-card">
+         <div className="panel__heading">
+-          <h2>Change password</h2>
+-          <p className="muted">Changing it signs out every other device.</p>
++          <h2>{user.hasPassword ? 'Change password' : 'Set a password'}</h2>
++          <p className="muted">
++            {user.hasPassword
++              ? 'Changing it signs out every other device.'
++              : 'You sign in with Google, so a password is optional. Set one if you also want to sign in with your email. This signs out every other device.'}
++          </p>
+         </div>
+         {error ? <Notice tone="error">{error}</Notice> : null}
+         {message ? <Notice tone="success">{message}</Notice> : null}
+@@ -173,7 +185,8 @@ export function Security() {
+           onSubmit={(event) => {
+             event.preventDefault();
+             void run(async () => {
+-              const result = await api.changePassword(current, next);
++              const result = await api.changePassword(user.hasPassword ? current : undefined, next);
++              void refresh();
+               setCurrent('');
+               setNext('');
+               setMessage(`Password changed. ${result.revokedSessions} other device${result.revokedSessions === 1 ? ' was' : 's were'} signed out.`);
+@@ -181,11 +194,13 @@ export function Security() {
+             });
+           }}
+         >
+-          <Field label="Current password">{(id) => <input id={id} className="input" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />}</Field>
++          {user.hasPassword ? (
++            <Field label="Current password">{(id) => <input id={id} className="input" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />}</Field>
++          ) : null}
+           <Field label="New password" hint="At least 10 characters.">{(id) => <input id={id} className="input" type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />}</Field>
+           <div className="form-actions">
+-            <Button type="submit" variant="primary" loading={busy} disabled={!current || next.length < 10}>
+-              Change password
++            <Button type="submit" variant="primary" loading={busy} disabled={(user.hasPassword && !current) || next.length < 10}>
++              {user.hasPassword ? 'Change password' : 'Set password'}
+             </Button>
+           </div>
+         </form>
+diff --git a/web/src/pages/auth/AuthPages.tsx b/web/src/pages/auth/AuthPages.tsx
+index 9b7dc79..3a1d9c7 100644
+--- a/web/src/pages/auth/AuthPages.tsx
++++ b/web/src/pages/auth/AuthPages.tsx
+@@ -1,4 +1,4 @@
+-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
++import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+ import { api, type Session } from '../../api';
+ import { Link, navigate, useDocumentTitle, useLocation } from '../../router';
+ import { useSession } from '../../session';
+@@ -30,6 +30,50 @@ async function afterSignIn(session: Session, next: string) {
+   navigate(next, { replace: true });
+ }
+ 
++/** Messages for the ?error= codes the server's Google callback sends back to /login. */
++const GOOGLE_ERRORS: Record<string, string> = {
++  google_denied: 'Google sign-in was cancelled. You can try again, or use your email and password.',
++  google_state: 'That sign-in link expired or was opened in a different browser. Please start again.',
++  google_failed: 'Google sign-in could not be completed. Please try again.',
++  google_unreachable: 'Could not reach Google. Please try again in a moment.',
++  google_unverified: 'Your Google account’s email address is not verified, so we cannot use it to sign in.',
++  google_conflict: 'This email is already linked to a different Google account.',
++  google_off: 'Sign in with Google is not turned on yet.',
++  account_disabled: 'This account has been disabled. Contact support@raahgir.in.',
++};
++
++const GoogleG = () => (
++  <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
++    <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
++    <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
++    <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
++    <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
++  </svg>
++);
++
++/**
++ * "Continue with Google" plus its "or" divider, shown only when the server has Google configured.
++ * A plain link: the whole flow is server-side redirects, so it must be a real navigation, not a client route.
++ */
++function GoogleSignIn({ next, verb = 'Continue' }: { next?: string; verb?: string }) {
++  const [enabled, setEnabled] = useState(false);
++  useEffect(() => {
++    api.config().then((config) => setEnabled(config.google), () => undefined);
++  }, []);
++  if (!enabled) return null;
++  return (
++    <>
++      <a className="button button--secondary auth__submit auth__google" href={`/api/auth/google/start${next ? `?next=${encodeURIComponent(next)}` : ''}`}>
++        <GoogleG />
++        {verb} with Google
++      </a>
++      <div className="auth__divider" role="separator">
++        <span>or use your email</span>
++      </div>
++    </>
++  );
++}
++
+ function AuthLayout({ title, subtitle, children, aside }: { title: string; subtitle?: ReactNode; children: ReactNode; aside?: ReactNode }) {
+   return (
+     <div className="auth">
+@@ -66,6 +110,7 @@ export function Login() {
+   const [email, setEmail] = useState('');
+   const [password, setPassword] = useState('');
+   const next = safeNext(search.get('next'));
++  const googleError = GOOGLE_ERRORS[search.get('error') ?? ''];
+ 
+   useEffect(() => {
+     if (session) navigate(next, { replace: true });
+@@ -82,6 +127,10 @@ export function Login() {
+ 
+   return (
+     <AuthLayout title="Welcome back" subtitle={<>New here? <Link to={`/signup${search.toString() ? `?${search}` : ''}`}>Create a free account</Link></>}>
++      <div className="auth__form">
++        {googleError ? <Notice tone="error">{googleError}</Notice> : null}
++        <GoogleSignIn next={search.get('next') ? next : undefined} />
++      </div>
+       <form className="auth__form" onSubmit={submit} noValidate>
+         {error ? <Notice tone="error">{error}</Notice> : null}
+         <Field label="Email">{(id) => <input id={id} className="input" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />}</Field>
+@@ -141,6 +190,12 @@ export function Signup() {
+       }
+     >
+       {fromTry ? <Notice tone="success">Your tried plan will be saved to your account as your first trip.</Notice> : null}
++      <div className="auth__form">
++        <GoogleSignIn verb="Sign up" next={inviteToken ? `/invite?token=${encodeURIComponent(inviteToken)}` : intent === 'agency' ? '/app/settings/workspace?create=agency' : search.get('next') ? safeNext(search.get('next')) : undefined} />
++        <p className="meta auth__legal">
++          By continuing with Google you agree to the <Link to="/terms">terms</Link> and <Link to="/privacy">privacy policy</Link>.
++        </p>
++      </div>
+       <form className="auth__form" onSubmit={submit} noValidate>
+         {error ? <Notice tone="error">{error}</Notice> : null}
+         <Field label="Your name">{(id) => <input id={id} className="input" autoComplete="name" required maxLength={60} value={form.name} onChange={(e) => update({ name: e.target.value })} />}</Field>
+@@ -344,3 +399,33 @@ export function AcceptInvite() {
+     </AuthLayout>
+   );
+ }
++
++/**
++ * Where the server's Google callback lands. The session cookie is already set; this page loads it, then runs the
++ * same after-sign-in step as the password forms (a plan tried before sign-up becomes the first saved trip).
++ */
++export function GoogleDone() {
++  useDocumentTitle('Signing you in');
++  const { search } = useLocation();
++  const { set } = useSession();
++  const next = safeNext(search.get('next'));
++  const started = useRef(false);
++
++  useEffect(() => {
++    if (started.current) return; // StrictMode runs effects twice in development
++    started.current = true;
++    api.me().then(
++      (fresh) => {
++        set(fresh);
++        void afterSignIn(fresh, next);
++      },
++      () => navigate('/login?error=google_failed', { replace: true }),
++    );
++  }, [next, set]);
++
++  return (
++    <AuthLayout title="Signing you in…">
++      <Loading />
++    </AuthLayout>
++  );
++}
+diff --git a/web/src/styles/saas.css b/web/src/styles/saas.css
+index c3e6860..3984c5f 100644
+--- a/web/src/styles/saas.css
++++ b/web/src/styles/saas.css
+@@ -944,6 +944,34 @@ textarea.input,
+   align-self: center;
+   font-size: 14px;
+ }
++.auth__google {
++  gap: var(--space-3);
++  text-decoration: none;
++  background: var(--surface);
++  color: var(--text-primary);
++  border-color: var(--rg-border);
++}
++.auth__google:hover {
++  background: var(--surface-secondary);
++}
++.auth__divider {
++  display: flex;
++  align-items: center;
++  gap: var(--space-3);
++  color: var(--text-muted);
++  font-size: 14px;
++}
++.auth__divider::before,
++.auth__divider::after {
++  content: '';
++  flex: 1;
++  height: 1px;
++  background: var(--rg-border);
++}
++.auth__legal {
++  margin: 0;
++  text-align: center;
++}
+ .auth__aside {
+   display: grid;
+   place-items: center;

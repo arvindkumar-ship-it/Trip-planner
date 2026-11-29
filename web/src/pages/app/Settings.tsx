@@ -113,6 +113,8 @@ export function Profile() {
 
 function DeleteAccount({ onClose }: { onClose: () => void }) {
   const { set } = useSession();
+  const user = useSignedIn().user;
+  // Accounts made with Google have no password: they confirm by typing their email instead.
   const [password, setPassword] = useState('');
   const { busy, error, run } = useAction();
   return (
@@ -128,7 +130,7 @@ function DeleteAccount({ onClose }: { onClose: () => void }) {
             disabled={!password}
             onClick={() =>
               void run(async () => {
-                await api.deleteAccount(password);
+                await api.deleteAccount(user.hasPassword ? { password } : { confirmEmail: password });
                 set(null);
                 navigate('/');
               })
@@ -141,7 +143,11 @@ function DeleteAccount({ onClose }: { onClose: () => void }) {
     >
       <p>Your personal workspace, its trips, family profiles and share links are deleted, and you are signed out everywhere. Payment records are kept for accounting, without your name.</p>
       {error ? <Notice tone="error">{error}</Notice> : null}
-      <Field label="Type your password to confirm">{(id) => <input id={id} className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />}</Field>
+      {user.hasPassword ? (
+        <Field label="Type your password to confirm">{(id) => <input id={id} className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />}</Field>
+      ) : (
+        <Field label={`Type your email (${user.email}) to confirm`}>{(id) => <input id={id} className="input" type="email" autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} />}</Field>
+      )}
     </Modal>
   );
 }
@@ -152,6 +158,8 @@ function DeleteAccount({ onClose }: { onClose: () => void }) {
 
 export function Security() {
   useDocumentTitle('Security');
+  const { user } = useSignedIn();
+  const { refresh } = useSession();
   const sessions = useLoad<DeviceSession[]>(api.sessions);
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
@@ -163,8 +171,12 @@ export function Security() {
       <SettingsHeading title="Security" description="Your password and the devices signed in to your account." />
       <section className="panel rg-card">
         <div className="panel__heading">
-          <h2>Change password</h2>
-          <p className="muted">Changing it signs out every other device.</p>
+          <h2>{user.hasPassword ? 'Change password' : 'Set a password'}</h2>
+          <p className="muted">
+            {user.hasPassword
+              ? 'Changing it signs out every other device.'
+              : 'You sign in with Google, so a password is optional. Set one if you also want to sign in with your email. This signs out every other device.'}
+          </p>
         </div>
         {error ? <Notice tone="error">{error}</Notice> : null}
         {message ? <Notice tone="success">{message}</Notice> : null}
@@ -173,7 +185,8 @@ export function Security() {
           onSubmit={(event) => {
             event.preventDefault();
             void run(async () => {
-              const result = await api.changePassword(current, next);
+              const result = await api.changePassword(user.hasPassword ? current : undefined, next);
+              void refresh();
               setCurrent('');
               setNext('');
               setMessage(`Password changed. ${result.revokedSessions} other device${result.revokedSessions === 1 ? ' was' : 's were'} signed out.`);
@@ -181,11 +194,13 @@ export function Security() {
             });
           }}
         >
-          <Field label="Current password">{(id) => <input id={id} className="input" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />}</Field>
+          {user.hasPassword ? (
+            <Field label="Current password">{(id) => <input id={id} className="input" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />}</Field>
+          ) : null}
           <Field label="New password" hint="At least 10 characters.">{(id) => <input id={id} className="input" type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />}</Field>
           <div className="form-actions">
-            <Button type="submit" variant="primary" loading={busy} disabled={!current || next.length < 10}>
-              Change password
+            <Button type="submit" variant="primary" loading={busy} disabled={(user.hasPassword && !current) || next.length < 10}>
+              {user.hasPassword ? 'Change password' : 'Set password'}
             </Button>
           </div>
         </form>

@@ -35,6 +35,11 @@ export const config = {
       .filter(Boolean),
   ),
   sessionDays: 30,
+  /** "Sign in with Google": a free OAuth client from Google Cloud Console (no billing needed). Off until both are set. */
+  google: {
+    clientId: env.GOOGLE_CLIENT_ID ?? '',
+    clientSecret: env.GOOGLE_CLIENT_SECRET ?? '',
+  },
   payments: {
     mode: paymentsMode(),
     keyId: env.RAZORPAY_KEY_ID ?? '',

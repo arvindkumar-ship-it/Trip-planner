@@ -8,6 +8,8 @@ process.env.RAAHGIR_PAYMENTS = 'demo';
 process.env.RAZORPAY_WEBHOOK_SECRET = 'whsec_test';
 process.env.RAAHGIR_LOG_MAIL = '0';
 process.env.RAAHGIR_RATE_LIMIT = 'off';
+process.env.GOOGLE_CLIENT_ID = 'test-client.apps.googleusercontent.com';
+process.env.GOOGLE_CLIENT_SECRET = 'test-secret';
 
 const { createApp } = await import('../src/app');
 const { hmacSha256Hex } = await import('../src/util');
@@ -415,5 +417,166 @@ describe('operator console', () => {
     assert.equal((await ops.call('DELETE', `/api/admin/admins/${me.user.id}`)).status, 200);
     assert.equal((await helper.call('GET', '/api/admin/live')).status, 404);
     assert.equal((await third.call('GET', '/api/admin/live')).status, 404);
+  });
+});
+
+/* ------------------------------------------------------------------------------------------
+ * Sign in with Google. Google's token endpoint is faked; everything else is the real server.
+ * ---------------------------------------------------------------------------------------- */
+
+const realFetch = globalThis.fetch;
+let nextGoogleToken: { status: number; body: unknown } | null = null;
+let lastTokenRequest: URLSearchParams | null = null;
+globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+  if (String(input).startsWith('https://oauth2.googleapis.com/token')) {
+    lastTokenRequest = new URLSearchParams(String(init?.body));
+    const answer = nextGoogleToken ?? { status: 400, body: { error: 'invalid_grant' } };
+    return new Response(JSON.stringify(answer.body), { status: answer.status, headers: { 'Content-Type': 'application/json' } });
+  }
+  return realFetch(input, init);
+}) as typeof fetch;
+
+const fakeIdToken = (claims: Record<string, unknown>) => {
+  const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const payload = { iss: 'https://accounts.google.com', aud: process.env.GOOGLE_CLIENT_ID, exp: Math.floor(Date.now() / 1000) + 3600, email_verified: true, ...claims };
+  return `${part({ alg: 'RS256' })}.${part(payload)}.signature`;
+};
+
+/** A browser that does not follow redirects, so each hop can be inspected. */
+class Browser {
+  jar = new Map<string, string>();
+  async get(path: string) {
+    const cookie = [...this.jar].map(([k, v]) => `${k}=${v}`).join('; ');
+    const response = await realFetch(base + path, { redirect: 'manual', headers: cookie ? { cookie } : {} });
+    for (const line of response.headers.getSetCookie()) {
+      const [pair, ...attrs] = line.split(';');
+      const [name, ...rest] = pair!.split('=');
+      const value = rest.join('=');
+      if (attrs.some((a) => /max-age=0/i.test(a)) || value === '') this.jar.delete(name!);
+      else this.jar.set(name!, value);
+    }
+    return { status: response.status, location: response.headers.get('location') ?? '' };
+  }
+  api(method: string, path: string, body?: unknown) {
+    const client = new Client();
+    client.cookie = [...this.jar].map(([k, v]) => `${k}=${v}`).join('; ');
+    return client.call(method, path, body);
+  }
+}
+
+/** Runs start → (Google) → callback and returns where the callback sent the browser. */
+async function googleLogin(browser: Browser, claims: Record<string, unknown>, options: { next?: string; tamperState?: boolean; tokenStatus?: number } = {}) {
+  const start = await browser.get(`/api/auth/google/start${options.next ? `?next=${encodeURIComponent(options.next)}` : ''}`);
+  assert.equal(start.status, 302);
+  const state = new URL(start.location).searchParams.get('state')!;
+  nextGoogleToken = { status: options.tokenStatus ?? 200, body: options.tokenStatus && options.tokenStatus !== 200 ? { error: 'invalid_grant' } : { id_token: fakeIdToken(claims) } };
+  return browser.get(`/api/auth/google/callback?code=abc&state=${options.tamperState ? 'forged' : state}`);
+}
+
+describe('sign in with Google', () => {
+  it('is advertised in /api/config and starts a PKCE authorization-code flow', async () => {
+    assert.equal((await new Client().call('GET', '/api/config')).body.google, true);
+    const browser = new Browser();
+    const start = await browser.get('/api/auth/google/start');
+    assert.equal(start.status, 302);
+    const url = new URL(start.location);
+    assert.equal(url.origin + url.pathname, 'https://accounts.google.com/o/oauth2/v2/auth');
+    assert.equal(url.searchParams.get('client_id'), process.env.GOOGLE_CLIENT_ID);
+    assert.equal(url.searchParams.get('response_type'), 'code');
+    assert.equal(url.searchParams.get('scope'), 'openid email profile');
+    assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
+    assert.ok(url.searchParams.get('code_challenge'));
+    assert.match(url.searchParams.get('redirect_uri')!, /\/api\/auth\/google\/callback$/);
+    assert.ok(browser.jar.has('rg_oauth'));
+  });
+
+  it('creates an account on first sign-in: verified, personal workspace, free plan, no password', async () => {
+    const browser = new Browser();
+    const done = await googleLogin(browser, { sub: 'g-1', email: 'Meera.Sharma@Gmail.com', name: 'Meera Sharma' }, { next: '/app/trips/new' });
+    assert.equal(done.status, 302);
+    assert.equal(done.location, '/auth/google/done?next=%2Fapp%2Ftrips%2Fnew');
+    assert.equal(lastTokenRequest!.get('grant_type'), 'authorization_code');
+    assert.ok(lastTokenRequest!.get('code_verifier'));
+    assert.ok(!browser.jar.has('rg_oauth'), 'the one-time cookie is cleared');
+
+    const me = (await browser.api('GET', '/api/me')).body;
+    assert.equal(me.user.email, 'meera.sharma@gmail.com');
+    assert.equal(me.user.emailVerified, true);
+    assert.equal(me.user.hasPassword, false);
+    assert.equal(me.user.googleLinked, true);
+    assert.equal(me.workspace.kind, 'personal');
+    assert.equal(me.entitlement.planId, 'free');
+  });
+
+  it('signs the same person into the same account next time, even if their Google email changed', async () => {
+    const first = await googleLogin(new Browser(), { sub: 'g-2', email: 'ravi@gmail.com', name: 'Ravi' });
+    assert.equal(first.status, 302);
+    const again = new Browser();
+    const done = await googleLogin(again, { sub: 'g-2', email: 'ravi.new@gmail.com', name: 'Ravi' });
+    assert.equal(done.location, '/auth/google/done?next=%2Fapp');
+    assert.equal((await again.api('GET', '/api/me')).body.user.email, 'ravi@gmail.com');
+  });
+
+  it('refuses a forged state, a denial, a failed exchange, a wrong audience and an unverified email', async () => {
+    const cases: Array<[string, Awaited<ReturnType<typeof googleLogin>>]> = [
+      ['google_state', await googleLogin(new Browser(), { sub: 'x1', email: 'a@gmail.com' }, { tamperState: true })],
+      ['google_failed', await googleLogin(new Browser(), { sub: 'x2', email: 'b@gmail.com' }, { tokenStatus: 400 })],
+      ['google_failed', await googleLogin(new Browser(), { sub: 'x3', email: 'c@gmail.com', aud: 'someone-elses-client' })],
+      ['google_failed', await googleLogin(new Browser(), { sub: 'x4', email: 'd@gmail.com', exp: 1 })],
+      ['google_unverified', await googleLogin(new Browser(), { sub: 'x5', email: 'e@gmail.com', email_verified: false })],
+    ];
+    for (const [code, result] of cases) assert.equal(result.location, `/login?error=${code}`);
+
+    const denied = new Browser();
+    await denied.get('/api/auth/google/start');
+    assert.equal((await denied.get('/api/auth/google/callback?error=access_denied')).location, '/login?error=google_denied');
+    // A callback with no cookie at all (someone else's link) is refused too.
+    assert.equal((await new Browser().get('/api/auth/google/callback?code=abc&state=whatever')).location, '/login?error=google_state');
+    assert.equal((await new Client().call('POST', '/api/auth/login', { email: 'e@gmail.com', password: 'whatever-123' })).status, 401);
+  });
+
+  it('never redirects off-site after sign-in', async () => {
+    for (const [index, next] of ['//evil.example', 'https://evil.example', '/\\evil.example'].entries()) {
+      const done = await googleLogin(new Browser(), { sub: `open-${index}`, email: `open${index}@gmail.com`, name: 'Open Redirect' }, { next });
+      assert.equal(done.location, '/auth/google/done?next=%2Fapp%3Fwelcome%3D1', next);
+    }
+  });
+
+  it('links an existing, verified password account without touching its password', async () => {
+    const { client } = await signedUp('verified@example.com');
+    const user = instance.app.db.one<{ id: string }>("SELECT id FROM users WHERE email = 'verified@example.com'")!;
+    instance.app.db.run("UPDATE users SET email_verified_at = '2026-01-01T00:00:00.000Z' WHERE id = ?", [user.id]);
+    const browser = new Browser();
+    await googleLogin(browser, { sub: 'g-link-1', email: 'verified@example.com', name: 'Arvind' });
+    assert.equal((await browser.api('GET', '/api/me')).body.user.googleLinked, true);
+    assert.equal((await new Client().call('POST', '/api/auth/login', { email: 'verified@example.com', password: 'jaipur-trip-2026' })).status, 200);
+    assert.equal((await client.call('GET', '/api/me')).status, 200, 'their other sessions stay');
+  });
+
+  it('linking an UNVERIFIED password account wipes that password and its sessions (pre-registration takeover)', async () => {
+    const { client: attacker } = await signedUp('victim@gmail.com', 'Attacker');
+    const browser = new Browser();
+    await googleLogin(browser, { sub: 'g-victim', email: 'victim@gmail.com', name: 'Real Victim' });
+    assert.equal((await new Client().call('POST', '/api/auth/login', { email: 'victim@gmail.com', password: 'jaipur-trip-2026' })).status, 401);
+    assert.equal((await attacker.call('GET', '/api/me')).status, 401, 'the registrant’s session is gone');
+    assert.equal((await browser.api('GET', '/api/me')).body.user.email, 'victim@gmail.com');
+  });
+
+  it('lets a Google-only account set a first password, and delete itself by typing its email', async () => {
+    const browser = new Browser();
+    await googleLogin(browser, { sub: 'g-pw', email: 'nopass@gmail.com', name: 'No Pass' });
+    assert.equal((await browser.api('POST', '/api/me/password', { newPassword: 'short' })).status, 400);
+    const set = await browser.api('POST', '/api/me/password', { newPassword: 'a-long-first-password' });
+    assert.equal(set.status, 200, JSON.stringify(set.body));
+    assert.equal((await new Client().call('POST', '/api/auth/login', { email: 'nopass@gmail.com', password: 'a-long-first-password' })).status, 200);
+
+    const gone = new Browser();
+    await googleLogin(gone, { sub: 'g-del', email: 'bye@gmail.com', name: 'Bye' });
+    assert.equal((await gone.api('POST', '/api/me/delete', { confirmEmail: 'wrong@gmail.com' })).status, 400);
+    assert.equal((await gone.api('POST', '/api/me/delete', { confirmEmail: 'BYE@gmail.com' })).status, 200);
+    // The same Google account can come back and starts fresh.
+    const back = new Browser();
+    await googleLogin(back, { sub: 'g-del', email: 'bye@gmail.com', name: 'Bye' });
+    assert.equal((await back.api('GET', '/api/me')).status, 200);
   });
 });

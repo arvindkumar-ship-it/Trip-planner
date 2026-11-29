@@ -35,6 +35,7 @@ export interface UserRow {
   last_ip: string | null;
   last_country: string | null;
   last_city: string | null;
+  google_sub: string | null;
 }
 
 export interface WorkspaceRow {
@@ -198,6 +199,62 @@ export async function authenticate(db: Database, email: string, password: string
   return user;
 }
 
+/** Accounts made with Google have no password; '!' is never a valid scrypt hash, so password sign-in cannot match it. */
+export const NO_PASSWORD = '!';
+export const hasPassword = (user: Pick<UserRow, 'password_hash'>) => user.password_hash !== NO_PASSWORD;
+
+/**
+ * Finds or creates the account for a verified Google identity.
+ *  1. Known Google id: that account.
+ *  2. Same email already registered: link it. If that account never proved it owns the address, someone may have
+ *     registered it with a password they know, so the password is wiped and every session ended before linking.
+ *  3. Otherwise: a new account with its personal workspace, email already verified.
+ */
+export function signInWithGoogle(db: Database, profile: { sub: string; email: string; name: string }, ip: string): { user: UserRow; workspace: WorkspaceRow; created: boolean } {
+  const result = db.tx(() => {
+    let user = db.one<UserRow>('SELECT * FROM users WHERE google_sub = ? AND deleted_at IS NULL', [profile.sub]);
+    let created = false;
+
+    if (!user) {
+      const byEmail = findUserByEmail(db, profile.email);
+      if (byEmail) {
+        if (byEmail.google_sub && byEmail.google_sub !== profile.sub) {
+          throw new HttpError(409, 'This email is already linked to a different Google account.', 'google_conflict');
+        }
+        if (!byEmail.email_verified_at) {
+          db.run('UPDATE users SET password_hash = ? WHERE id = ?', [NO_PASSWORD, byEmail.id]);
+          revokeOtherSessions(db, byEmail.id, null);
+        }
+        db.run('UPDATE users SET google_sub = ?, email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?', [profile.sub, nowIso(), byEmail.id]);
+        audit(db, { workspaceId: null, userId: byEmail.id, action: 'account.google_linked', ip });
+        user = findUser(db, byEmail.id)!;
+      } else {
+        const id = newId('usr');
+        db.run('INSERT INTO users (id, email, name, password_hash, google_sub, marketing_opt_in, email_verified_at, created_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?)', [
+          id,
+          profile.email,
+          profile.name,
+          NO_PASSWORD,
+          profile.sub,
+          nowIso(),
+          nowIso(),
+        ]);
+        user = findUser(db, id)!;
+        const workspace = createWorkspace(db, user, `${profile.name.split(' ')[0]}'s trips`, 'personal');
+        audit(db, { workspaceId: workspace.id, userId: id, action: 'account.created', meta: { via: 'google' }, ip });
+        created = true;
+      }
+    }
+
+    if (user.disabled_at) throw new HttpError(403, 'This account has been disabled. Contact support@raahgir.in.', 'account_disabled');
+    const workspace = personalWorkspace(db, user.id);
+    if (!workspace) throw new HttpError(403, 'This account has no workspace. Contact support.');
+    audit(db, { workspaceId: null, userId: user.id, action: 'account.signed_in', meta: { via: 'google' }, ip });
+    return { user, workspace, created };
+  });
+  return result;
+}
+
 export function personalWorkspace(db: Database, userId: string): WorkspaceRow | undefined {
   return db.one<WorkspaceRow>(
     `SELECT w.* FROM workspaces w JOIN memberships m ON m.workspace_id = w.id
@@ -313,7 +370,8 @@ export function updateProfile(db: Database, userId: string, patch: ProfilePatch)
 }
 
 export async function changePassword(db: Database, principal: Principal, current: string, next: string, ip: string): Promise<number> {
-  if (!(await verifyPassword(current, principal.user.password_hash))) throw new HttpError(400, 'Your current password is not right.');
+  // A Google-only account has no password yet: being signed in is proof enough to set its first one.
+  if (hasPassword(principal.user) && !(await verifyPassword(current, principal.user.password_hash))) throw new HttpError(400, 'Your current password is not right.');
   checkPasswordStrength(next, principal.user.email);
   const hash = await hashPassword(next);
   return db.tx(() => {
@@ -571,8 +629,13 @@ export function exportAccount(db: Database, principal: Principal) {
   };
 }
 
-export async function deleteAccount(db: Database, principal: Principal, password: string, ip: string) {
-  if (!(await verifyPassword(password, principal.user.password_hash))) throw new HttpError(400, 'Your password is not right.');
+/** Confirms with the password, or by typing the account email for accounts that sign in with Google only. */
+export async function deleteAccount(db: Database, principal: Principal, confirmation: string, ip: string) {
+  if (hasPassword(principal.user)) {
+    if (!(await verifyPassword(confirmation, principal.user.password_hash))) throw new HttpError(400, 'Your password is not right.');
+  } else if (normalizeEmail(confirmation) !== normalizeEmail(principal.user.email)) {
+    throw new HttpError(400, 'Type your account email exactly to confirm.');
+  }
   const userId = principal.user.id;
   const sharedAgency = db.one<{ name: string }>(
     `SELECT w.name FROM workspaces w WHERE w.owner_id = ? AND w.kind = 'agency'
@@ -586,7 +649,7 @@ export async function deleteAccount(db: Database, principal: Principal, password
     db.run('UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL', [nowIso(), userId]);
     db.run('DELETE FROM one_time_tokens WHERE user_id = ?', [userId]);
     // The row stays so audit entries and foreign keys still resolve, without any personal data.
-    db.run("UPDATE users SET email = ?, name = 'Deleted user', password_hash = '!', phone = NULL, home_city = NULL, bio = NULL, deleted_at = ? WHERE id = ?", [
+    db.run("UPDATE users SET email = ?, name = 'Deleted user', password_hash = '!', google_sub = NULL, phone = NULL, home_city = NULL, bio = NULL, deleted_at = ? WHERE id = ?", [
       `deleted+${userId}@raahgir.invalid`,
       nowIso(),
       userId,
