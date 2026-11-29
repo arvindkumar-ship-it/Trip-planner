@@ -13,7 +13,7 @@ import { checkTripLimits, entitlementOf, finishPlanRun, refundPlanRun, reservePl
  * Trips and their plan versions
  * ======================================================================================== */
 
-interface TripRow {
+export interface TripRow {
   id: string;
   workspace_id: string;
   created_by: string;
@@ -56,7 +56,7 @@ function summarize(plan: Plan, draft: DraftTrip): TripSummary {
   };
 }
 
-function cityName(cityId: string) {
+export function cityName(cityId: string) {
   return findCity(cityId)?.name ?? cityId;
 }
 
@@ -77,7 +77,7 @@ function tripCard(row: TripRow) {
   };
 }
 
-function loadTrip(db: Database, principal: Principal, tripId: string): TripRow {
+export function loadTrip(db: Database, principal: Principal, tripId: string): TripRow {
   const row = db.one<TripRow>('SELECT * FROM trips WHERE id = ? AND workspace_id = ?', [tripId, principal.workspace.id]);
   // Same answer for "does not exist" and "belongs to someone else": ids are not an oracle.
   if (!row) throw new HttpError(404, 'Trip not found.');
@@ -273,7 +273,8 @@ function listShareLinks(db: Database, tripId: string) {
 export function createShareLink(db: Database, principal: Principal, tripId: string, expiresInDays: number | null, ip: string) {
   requirePermission(principal, 'trips.write');
   const row = loadTrip(db, principal, tripId);
-  if (row.latest_version === 0) throw new HttpError(400, 'Make a plan first, then share it.');
+  const hasItinerary = Boolean(db.one('SELECT 1 AS found FROM itinerary_versions WHERE trip_id = ?', [row.id]));
+  if (row.latest_version === 0 && !hasItinerary) throw new HttpError(400, 'Make a plan first, then share it.');
   const active = Number(db.one<{ n: number }>('SELECT COUNT(*) AS n FROM share_links WHERE trip_id = ? AND revoked_at IS NULL', [row.id])!.n);
   if (active >= 10) throw new HttpError(400, 'A trip can have up to 10 active links. Revoke an old one first.');
   const id = newId('shr');
@@ -357,9 +358,9 @@ export function saveFeedback(
  * Calendar export (.ics): every stop on every phone, in IST, split lanes included.
  * ======================================================================================== */
 
-const icsText = (text: string) => text.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+export const icsText = (text: string) => text.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
 
-function foldLine(line: string): string {
+export function foldLine(line: string): string {
   const out: string[] = [];
   let rest = line;
   while (Buffer.byteLength(rest) > 74) {

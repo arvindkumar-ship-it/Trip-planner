@@ -365,6 +365,21 @@ const MIGRATIONS: string[] = [
   ALTER TABLE users ADD COLUMN google_sub TEXT;
   CREATE UNIQUE INDEX users_google_sub ON users(google_sub) WHERE google_sub IS NOT NULL;
   `,
+  `
+  -- Multi-city itineraries. One row per version, append-only: a replan or a restore adds a row, nothing is edited.
+  -- version_json is the catalog's ItineraryVersion (route, plan, summary, request), which the server never trusts from a client.
+  CREATE TABLE itinerary_versions (
+    id TEXT PRIMARY KEY,
+    trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+    version INTEGER NOT NULL,
+    source TEXT NOT NULL CHECK (source IN ('initial', 'replan', 'restore')),
+    note TEXT NOT NULL,
+    version_json TEXT NOT NULL,
+    created_by TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE (trip_id, version)
+  );
+  `,
 ];
 
 function migrate(db: Database) {
