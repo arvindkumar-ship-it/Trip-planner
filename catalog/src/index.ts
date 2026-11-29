@@ -23,8 +23,11 @@ export {
   type PacingId,
   type PacingOption,
 } from './options';
+export { commitEdit, previewReorder, type EditProposal } from './edit';
+export { itineraryMap, type ItineraryMap, type LatLng, type MapDay, type MapPin, type MapSegment, type MapStop } from './map';
 export {
   approveReplan,
+  impactOf,
   currentVersion,
   rejectReplan,
   ReplanError,

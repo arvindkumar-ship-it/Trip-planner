@@ -21,7 +21,7 @@ export interface ItineraryVersion {
   /** Supplied by the caller, so a version records when the traveller approved it. */
   createdAt: string;
   note: string;
-  source: 'initial' | 'replan' | 'restore';
+  source: 'initial' | 'replan' | 'restore' | 'edit';
   route: RouteBase[];
   /** The request this version was planned from, including the pace and day hours it was planned with. */
   request: TripRequest;
@@ -199,7 +199,7 @@ function candidatesFor(current: ItineraryVersion, change: ReplanChange): Candida
   ];
 }
 
-function impactOf(before: PlanSummary, after: PlanSummary): ReplanImpact {
+export function impactOf(before: PlanSummary, after: PlanSummary): ReplanImpact {
   const afterStops = new Set(after.stops.map((stop) => stop.id));
   const beforeStops = new Set(before.stops.map((stop) => stop.id));
   const removedStops = before.stops.filter((stop) => !afterStops.has(stop.id)).map((stop) => stop.name);

@@ -1,0 +1,138 @@
+import type { DayAssessment } from '@raahgir/engine';
+import { findCity } from './index';
+import type { ItineraryVersion } from './replan';
+
+/**
+ * What a map needs from an itinerary version: pins, and for every day the
+ * points of its route in order with the minutes between them. Positions come
+ * from the catalogue. Every minute is an estimate (the planner's own road
+ * times with slack), never live traffic. Nothing here changes the itinerary.
+ */
+
+export interface LatLng {
+  lat: number;
+  lng: number;
+}
+
+export interface MapPin extends LatLng {
+  id: string;
+  /** A place can play several roles: the first base is both pickup and stay. */
+  roles: Array<'pickup' | 'drop' | 'stay' | 'activity'>;
+  name: string;
+  /** Trip day numbers (from 1) on which an activity pin is visited. */
+  days: number[];
+}
+
+export interface MapStop extends LatLng {
+  /** The stop's id in a reorder request: a place id, or "~rest" at base. */
+  id: string;
+  name: string;
+  rest: boolean;
+  start: string;
+  end: string;
+  /** Minutes on the road before this stop (estimated). */
+  travelMinutes: number;
+}
+
+export interface MapSegment {
+  from: LatLng;
+  to: LatLng;
+  minutes: number;
+  kind: 'drive' | 'local';
+}
+
+export interface MapDay {
+  dayNumber: number;
+  date: string;
+  cityId: string;
+  cityName: string;
+  /** The stops in the order of the day, rests included. Drag-and-drop reorders these. */
+  stops: MapStop[];
+  segments: MapSegment[];
+  /** The tiredness level and any overpacking flags for the day, as judged by the planner. */
+  assessment: DayAssessment | null;
+  /** True when there is more than one stop to put in order. */
+  editable: boolean;
+}
+
+export interface ItineraryMap {
+  pins: MapPin[];
+  days: MapDay[];
+  basis: 'estimated';
+}
+
+const key = (point: LatLng): string => `${point.lat.toFixed(4)},${point.lng.toFixed(4)}`;
+
+export function itineraryMap(version: ItineraryVersion): ItineraryMap {
+  const pins = new Map<string, MapPin>();
+  const pin = (point: LatLng, name: string, role: MapPin['roles'][number], day?: number, id?: string): void => {
+    const existing = pins.get(key(point));
+    if (existing) {
+      if (!existing.roles.includes(role)) existing.roles.push(role);
+      if (day && !existing.days.includes(day)) existing.days.push(day);
+      if (role !== 'activity' && existing.roles.includes('activity') && !id) existing.name = name;
+      return;
+    }
+    pins.set(key(point), { id: id ?? `pin-${pins.size + 1}`, roles: [role], name, lat: point.lat, lng: point.lng, days: day ? [day] : [] });
+  };
+
+  const days: MapDay[] = [];
+  const { legs } = version.plan;
+  legs.forEach((leg, legIndex) => {
+    const city = findCity(leg.cityId);
+    if (!city) return;
+    const base = city.defaultBase;
+    pin(base, `Stay in ${leg.cityName}`, 'stay');
+    if (legIndex === 0) pin(base, `Pickup in ${leg.cityName}`, 'pickup');
+    if (legIndex === legs.length - 1) pin(base, `Drop in ${leg.cityName}`, 'drop');
+
+    const parts = [
+      ...(leg.transfer?.plan ? [{ plan: leg.transfer.plan, drive: leg.transfer }] : []),
+      ...(leg.plan ? [{ plan: leg.plan, drive: undefined }] : []),
+    ];
+    if (leg.transfer && !leg.transfer.plan) {
+      // A drive-only day has no stops to order, but it is still a line on the map.
+      const from = findCity(leg.transfer.fromCityId)?.defaultBase;
+      if (from) {
+        days.push({
+          dayNumber: days.length + 1,
+          date: leg.transfer.date,
+          cityId: leg.cityId,
+          cityName: leg.cityName,
+          stops: [],
+          segments: [{ from, to: base, minutes: leg.transfer.drive.minutes, kind: 'drive' }],
+          assessment: null,
+          editable: false,
+        });
+      }
+    }
+
+    for (const { plan, drive } of parts) {
+      plan.days.forEach((day, index) => {
+        const dayNumber = days.length + 1;
+        const segments: MapSegment[] = [];
+        if (drive && index === 0) {
+          const from = findCity(drive.fromCityId)?.defaultBase;
+          if (from) segments.push({ from, to: base, minutes: drive.drive.minutes, kind: 'drive' });
+        }
+        const stops: MapStop[] = [];
+        let at: LatLng = base;
+        let onRoad = 0;
+        for (const item of day.items) {
+          const place = item.kind === 'visit' ? city.places.find((candidate) => candidate.id === item.placeId) : undefined;
+          const to: LatLng = place ?? base;
+          segments.push({ from: at, to, minutes: item.travelMinutes, kind: 'local' });
+          onRoad += item.travelMinutes;
+          stops.push({ id: item.kind === 'visit' ? item.placeId : '~rest', name: item.kind === 'visit' ? item.name : 'Rest at base', rest: item.kind === 'rest', lat: to.lat, lng: to.lng, start: item.start, end: item.end, travelMinutes: item.travelMinutes });
+          if (place && item.kind === 'visit') pin(place, item.name, 'activity', dayNumber, item.placeId);
+          at = to;
+        }
+        const back = Math.max(0, day.travelMinutes - onRoad);
+        if (back > 0) segments.push({ from: at, to: base, minutes: back, kind: 'local' });
+        days.push({ dayNumber, date: day.date, cityId: leg.cityId, cityName: leg.cityName, stops, segments, assessment: plan.assessment?.days[index] ?? null, editable: stops.length > 1 });
+      });
+    }
+  });
+
+  return { pins: [...pins.values()], days, basis: 'estimated' };
+}
