@@ -10,6 +10,7 @@ import * as accounts from './services/accounts';
 import * as admin from './services/admin';
 import * as billing from './services/billing';
 import * as platform from './services/platform';
+import * as itineraries from './services/itineraries';
 import * as trips from './services/trips';
 import { listCities, nextQuestion } from './api';
 import { normalizeEmail } from './util';
@@ -125,6 +126,11 @@ export function buildRouter(): Router {
   r.add('GET', '/api/share/:token', 'public', (ctx) => {
     limits.sharedView.hit(`share:${ctx.ip}`);
     return trips.sharedTrip(ctx.db, v.string(ctx.params.token, 'token', 64));
+  });
+
+  r.add('GET', '/api/share/:token/itinerary', 'public', (ctx) => {
+    limits.sharedView.hit(`share:${ctx.ip}`);
+    return itineraries.sharedItinerary(ctx.db, v.string(ctx.params.token, 'token', 64));
   });
 
   /* ---------------- Auth ---------------- */
@@ -469,6 +475,20 @@ export function buildRouter(): Router {
 
   r.add('GET', '/api/trips/:id/calendar.ics', 'user', (ctx) =>
     new Reply(200, trips.calendarOf(ctx.db, ctx.who, ctx.params.id!), 'text/calendar; charset=utf-8', { 'Content-Disposition': 'attachment; filename="raahgir-trip.ics"' }),
+  );
+
+  r.add('GET', '/api/trips/:id/itinerary', 'user', (ctx) => {
+    const version = ctx.url.searchParams.get('version');
+    return itineraries.getItinerary(ctx.db, ctx.who, ctx.params.id!, version ? v.integer(Number(version), 'version', 1, 100_000) : undefined);
+  });
+
+  r.add('POST', '/api/trips/:id/itinerary/restore', 'user', async (ctx) => {
+    const json = v.object(await ctx.body(), 'body');
+    return new Reply(201, itineraries.restoreItinerary(ctx.db, ctx.who, ctx.params.id!, v.integer(json.version, 'version', 1, 100_000), ctx.ip));
+  });
+
+  r.add('GET', '/api/trips/:id/itinerary.ics', 'user', (ctx) =>
+    new Reply(200, itineraries.itineraryCalendar(ctx.db, ctx.who, ctx.params.id!), 'text/calendar; charset=utf-8', { 'Content-Disposition': 'attachment; filename="raahgir-itinerary.ics"' }),
   );
 
   r.add('POST', '/api/trips/:id/share', 'user', async (ctx) => {
