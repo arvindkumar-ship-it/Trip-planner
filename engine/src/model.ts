@@ -33,6 +33,18 @@ export interface TimeWindow {
   close: number;
 }
 
+/**
+ * Where a place's details (timings, ticket price, coordinates) were last
+ * checked. A place with no `verification` is unverified.
+ */
+export interface Verification {
+  status: 'verified' | 'unverified';
+  /** What it was checked against, for example "official site" or "on-site visit". */
+  source?: string;
+  /** Date of the check, "YYYY-MM-DD". */
+  lastChecked?: string;
+}
+
 export interface Place {
   id: string;
   name: string;
@@ -58,6 +70,18 @@ export interface Place {
   /** Present for places that serve meals. */
   meal?: { pureVeg: boolean };
   description: string;
+  /** Absent means unverified: the entry is curated by hand but not checked against a source. */
+  verification?: Verification;
+}
+
+/**
+ * What the app may say about a place's data: "verified" only when the entry
+ * names its source and the date it was checked, otherwise "curated".
+ */
+export function trustOf(place: Pick<Place, 'verification'>): 'verified' | 'curated' {
+  const check = place.verification;
+  const dated = check?.lastChecked !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(check.lastChecked);
+  return check?.status === 'verified' && Boolean(check.source) && dated ? 'verified' : 'curated';
 }
 
 export interface Climate {
