@@ -1,14 +1,15 @@
 import { assessPlan } from './assess';
 import { distanceKm } from './environment';
 import { describeDay } from './explain';
-import { SIDE_TRIP_RADIUS_KM, type DayEvaluation } from './groupDay';
+import { SIDE_TRIP_RADIUS_KM, evaluateDay, type DayEvaluation } from './groupDay';
 import type { City, Depth, Place, TripRequest } from './model';
 import type { MemberSummary, Plan } from './plan';
 import { hashString, seededRandom } from './random';
 import { simulateRobustness } from './robustness';
+import { isPlaceStop, type Stop } from './schedule';
 import { TripEvaluator, searchTrip, usedPlaces, type DayBase, type SearchProblem, type TripState } from './search';
 import { interest } from './taste';
-import { addDays, monthOf, weekdayOf } from './time';
+import { addDays, monthOf, toMinutes, weekdayOf } from './time';
 
 /**
  * Plans a trip end to end:
@@ -65,6 +66,75 @@ export function planTrip(city: City, request: TripRequest, depth: Depth): Plan {
     members: summarizeMembers(request, evaluations, places),
     mustSeeMissing: [...problem.mustSee].filter((id) => !visited.has(id)),
     search: { ...stats, simulations: samples * best.length },
+    assessment: assessPlan(city, planDays, request.members),
+  };
+}
+
+export class ReorderError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ReorderError';
+  }
+}
+
+/** Stands for a rest at base in the `order` given to `reorderDay`. */
+export const REST_STOP = '~rest';
+
+/**
+ * Re-plans one day of a finished plan in the order the traveller chose. Only the
+ * order changes: `order` must hold exactly the stops the day already has (place
+ * ids, and REST_STOP for each rest). Times, travel, tiredness checks, robustness
+ * and each traveller's fit are worked out again, nothing else is added or dropped.
+ * An order that would leave a stop closed or too late is refused, never trimmed.
+ * `request` must be the one the plan was made from, with its city and base.
+ */
+export function reorderDay(city: City, request: TripRequest, plan: Plan, dayIndex: number, order: string[]): Plan {
+  const original = plan.days[dayIndex];
+  if (!original) throw new ReorderError('That day is not in the plan.');
+  const idOf = (item: (typeof original.items)[number]) => (item.kind === 'rest' ? REST_STOP : item.placeId);
+  const current = original.items.map(idOf);
+  if (order.length !== current.length || [...order].sort().join('|') !== [...current].sort().join('|')) {
+    throw new ReorderError('Reordering can only move the stops this day already has.');
+  }
+
+  const places = new Map(city.places.map((place) => [place.id, place]));
+  const trip = withMemberMustSee({ ...request, startDate: plan.startDate, days: plan.days.length }, places);
+  const days = dayContexts(city, trip, places).map((day, index) => ({ ...day, dayStart: toMinutes(plan.days[index]!.leaveAt) }));
+  const toStop = (id: string): Stop => (id === REST_STOP ? { kind: 'rest' } : { kind: 'place', placeId: id });
+  const routes = plan.days.map((day, index) => (index === dayIndex ? order : day.items.map(idOf)).map(toStop));
+
+  const used = new Set(routes.flat().filter(isPlaceStop).map((stop) => stop.placeId));
+  const evaluations = routes.map((route, index) => {
+    const evaluation = evaluateDay(route, { ...days[index]!, usedPlaceIds: new Set(used) });
+    evaluation.sideTripPlaceIds.forEach((id) => used.add(id));
+    return evaluation;
+  });
+
+  const skipped = evaluations[dayIndex]!.schedule.stops.filter((scheduled) => scheduled.status !== 'ok' && scheduled.stop.kind === 'place');
+  if (skipped.length > 0) {
+    const names = skipped.map((scheduled) => places.get(scheduled.stop.kind === 'place' ? scheduled.stop.placeId : '')?.name ?? 'A stop');
+    throw new ReorderError(`In that order ${names.join(' and ')} would be closed or too late. Try a different order.`);
+  }
+
+  const random = seededRandom(hashString(`${JSON.stringify(request)}:reorder:${dayIndex}:${order.join(',')}`));
+  const day = days[dayIndex]!;
+  const edited = describeDay(evaluations[dayIndex]!, simulateRobustness(routes[dayIndex]!, day, SIMULATIONS_PER_DAY.standard, random), {
+    city,
+    places,
+    members: request.members,
+    date: original.date,
+    month: day.month,
+    dayStart: day.dayStart,
+    tripWeekdays: days.map((entry) => entry.weekday),
+  });
+
+  const planDays = plan.days.map((entry, index) => (index === dayIndex ? edited : entry));
+  const visited = new Set(evaluations.flatMap((evaluation) => evaluation.visitedPlaceIds));
+  return {
+    ...plan,
+    days: planDays,
+    members: summarizeMembers(request, evaluations, places),
+    mustSeeMissing: trip.mustSee.filter((id) => !visited.has(id)),
     assessment: assessPlan(city, planDays, request.members),
   };
 }
