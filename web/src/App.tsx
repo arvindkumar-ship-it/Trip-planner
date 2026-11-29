@@ -2,7 +2,7 @@ import { useEffect, type ReactNode } from 'react';
 import { match, navigate, useLocation } from './router';
 import { SessionProvider, useSession } from './session';
 import { AppShell, MarketingShell } from './components/Shell';
-import { Loading } from './components/kit';
+import { WakingLoader } from './components/kit';
 import { Landing } from './pages/marketing/Landing';
 import { Pricing } from './pages/marketing/Pricing';
 import { Agencies, NotFound, Privacy, Terms } from './pages/marketing/Info';
@@ -62,7 +62,7 @@ function SignedInArea({ path }: { path: string }) {
   useEffect(() => {
     if (state.status === 'anonymous') navigate(`/login?next=${encodeURIComponent(path + window.location.search)}`, { replace: true });
   }, [state.status, path]);
-  if (state.status !== 'signed-in') return <div className="content"><Loading /></div>;
+  if (state.status !== 'signed-in') return <WakingLoader />;
   const page = appPage(path);
   return <AppShell>{page ?? <NotFound />}</AppShell>;
 }

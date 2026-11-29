@@ -12,6 +12,24 @@ interface SessionContextValue {
   signOut: () => Promise<void>;
 }
 
+const HINT_KEY = 'rg_signed_in';
+/** Remembers, per browser, that this visitor signed in before, so headers can show the right button while the server wakes up. */
+export function wasSignedIn(): boolean {
+  try {
+    return localStorage.getItem(HINT_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+function rememberSignedIn(on: boolean) {
+  try {
+    if (on) localStorage.setItem(HINT_KEY, '1');
+    else localStorage.removeItem(HINT_KEY);
+  } catch {
+    /* storage unavailable: the hint is only a nicety */
+  }
+}
+
 const SessionContext = createContext<SessionContextValue | null>(null);
 
 export function SessionProvider({ children }: { children: ReactNode }) {
@@ -20,8 +38,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     try {
       setState({ status: 'signed-in', session: await api.me() });
+      rememberSignedIn(true);
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) setState({ status: 'anonymous' });
+      if (error instanceof ApiError && error.status === 401) {
+        rememberSignedIn(false);
+        setState({ status: 'anonymous' });
+      }
       else setState((current) => (current.status === 'loading' ? { status: 'anonymous' } : current));
     }
   }, []);

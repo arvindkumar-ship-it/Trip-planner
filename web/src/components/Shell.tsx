@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../api';
 import { Link, navigate, useLocation } from '../router';
-import { hasRole, useSession, useSignedIn } from '../session';
+import { hasRole, useSession, useSignedIn, wasSignedIn } from '../session';
 import { Avatar, Badge } from './kit';
 
 /**
@@ -39,6 +39,64 @@ function Wordmark({ to }: { to: string }) {
  * Marketing pages: landing, pricing, agencies, legal
  * ======================================================================================== */
 
+/** Small avatar in the header corner; opens a dropdown with the account shortcuts. */
+function ProfileMenu() {
+  const { session, signOut } = useSession();
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: MouseEvent) => {
+      if (box.current && !box.current.contains(event.target as Node)) setOpen(false);
+    };
+    const esc = (event: KeyboardEvent) => event.key === 'Escape' && setOpen(false);
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [open]);
+
+  if (!session) return null;
+  const go = (to: string) => {
+    setOpen(false);
+    navigate(to);
+  };
+  return (
+    <div className="profile-menu" ref={box}>
+      <button type="button" className="profile-menu__trigger" aria-haspopup="menu" aria-expanded={open} aria-label="Account menu" onClick={() => setOpen(!open)}>
+        <Avatar name={session.user.name} size={36} />
+      </button>
+      {open ? (
+        <div className="profile-menu__panel" role="menu">
+          <div className="profile-menu__who">
+            <strong>{session.user.name}</strong>
+            <span className="meta">{session.user.email}</span>
+          </div>
+          <button type="button" role="menuitem" onClick={() => go('/app')}>Dashboard</button>
+          <button type="button" role="menuitem" onClick={() => go('/app/profile')}>Profile</button>
+          <button type="button" role="menuitem" onClick={() => go('/app/settings/billing')}>Plan &amp; billing</button>
+          <button
+            type="button"
+            role="menuitem"
+            className="profile-menu__out"
+            onClick={() =>
+              void signOut().then(() => {
+                setOpen(false);
+                navigate('/');
+              })
+            }
+          >
+            Sign out
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export function MarketingShell({ children }: { children: ReactNode }) {
   const { session, state } = useSession();
   const [open, setOpen] = useState(false);
@@ -65,10 +123,23 @@ export function MarketingShell({ children }: { children: ReactNode }) {
               </Link>
             ))}
             <span className="site-nav__spacer" />
-            {state.status === 'loading' ? null : session ? (
-              <Link to="/app" className="button button--primary button--sm">
-                Open your trips
-              </Link>
+            {state.status === 'loading' ? (
+              wasSignedIn() ? (
+                <Link to="/app" className="button button--primary button--sm">
+                  Open your trips
+                </Link>
+              ) : (
+                <span className="button button--secondary button--sm site-nav__pending" aria-busy="true">
+                  <span className="button__spinner" aria-hidden="true" /> Loading
+                </span>
+              )
+            ) : session ? (
+              <>
+                <Link to="/app" className="button button--primary button--sm">
+                  Open your trips
+                </Link>
+                <ProfileMenu />
+              </>
             ) : (
               <>
                 <Link to="/login" className="site-nav__link">
@@ -177,6 +248,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="sidebar__top">
           <Wordmark to="/app" />
         </div>
+        <Link to="/" className="sidebar__home" onClick={() => setMenuOpen(false)}>
+          ← Back to home page
+        </Link>
 
         <div className="workspace-switch">
           <label className="field__label" htmlFor="workspace-select">
@@ -247,6 +321,9 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="app__main">
         <div className="app__mobilebar">
           <Wordmark to="/app" />
+          <Link to="/" className="button button--tertiary button--sm">
+            Home
+          </Link>
           <button type="button" className="button button--secondary button--sm" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
             Menu
           </button>

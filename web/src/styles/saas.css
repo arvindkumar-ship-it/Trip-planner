@@ -1655,3 +1655,91 @@ a.button:hover {
     background: linear-gradient(to right, rgba(255, 250, 243, 0.9) 264px, transparent 264px);
   }
 }
+
+.sidebar__home {
+  display: block;
+  margin: 0 var(--space-4) var(--space-3);
+  font-size: 13.5px;
+  font-weight: 550;
+  color: var(--text-secondary, #6b5a45);
+  text-decoration: none;
+}
+.sidebar__home:hover {
+  text-decoration: underline;
+}
+.site-nav__pending {
+  pointer-events: none;
+  opacity: 0.7;
+}
+
+.profile-menu {
+  position: relative;
+  margin-left: 36px;
+}
+.profile-menu__trigger {
+  display: inline-flex;
+  padding: 2px;
+  border: 1.5px solid #c9a24a;
+  border-radius: 50%;
+  background: var(--rg-bg, #f4e9d2);
+  cursor: pointer;
+  transition: box-shadow 0.15s ease;
+}
+.profile-menu__trigger:hover,
+.profile-menu__trigger[aria-expanded='true'] {
+  box-shadow: 0 0 0 3px rgba(201, 162, 74, 0.25);
+}
+.profile-menu__panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 10px);
+  z-index: 50;
+  min-width: 220px;
+  padding: 6px;
+  background: #fffaf0;
+  border: 1px solid var(--rg-border, #d9c9a3);
+  border-top: 3px solid #9b2f1f;
+  border-radius: 8px;
+  box-shadow: 0 12px 28px rgba(70, 45, 20, 0.18);
+}
+.profile-menu__who {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px 12px;
+  margin-bottom: 4px;
+  border-bottom: 1px dashed var(--rg-border, #d9c9a3);
+  overflow-wrap: anywhere;
+}
+.profile-menu__panel button[role='menuitem'] {
+  display: block;
+  width: 100%;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 14.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.profile-menu__panel button[role='menuitem']:hover,
+.profile-menu__panel button[role='menuitem']:focus-visible {
+  background: rgba(155, 47, 31, 0.08);
+}
+.profile-menu__out {
+  margin-top: 4px;
+  border-top: 1px dashed var(--rg-border, #d9c9a3) !important;
+  border-radius: 0 0 6px 6px !important;
+  color: #9b2f1f;
+}
+@media (max-width: 720px) {
+  .profile-menu {
+    margin-left: 0;
+  }
+  .profile-menu__panel {
+    left: 0;
+    right: auto;
+  }
+}

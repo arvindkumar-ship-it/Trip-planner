@@ -89,6 +89,21 @@ export function Loading({ label = 'Loading…' }: { label?: string }) {
   );
 }
 
+/** Like Loading, but explains the wait if the server is slow (free hosting sleeps when idle). */
+export function WakingLoader() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSlow(true), 3500);
+    return () => window.clearTimeout(timer);
+  }, []);
+  return (
+    <div className="content">
+      <Loading label={slow ? 'Waking up the server…' : 'Loading…'} />
+      {slow ? <p className="meta muted">First load after a quiet spell can take up to a minute. Please keep this tab open.</p> : null}
+    </div>
+  );
+}
+
 export function LoadError({ error, onRetry }: { error: Error; onRetry?: () => void }) {
   return (
     <div className="notice notice--error" role="alert">
