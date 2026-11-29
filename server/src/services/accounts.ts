@@ -24,6 +24,17 @@ export interface UserRow {
   email_verified_at: string | null;
   created_at: string;
   deleted_at: string | null;
+  disabled_at: string | null;
+  disabled_reason: string | null;
+  signup_ip: string | null;
+  signup_ua: string | null;
+  signup_country: string | null;
+  signup_city: string | null;
+  signup_ref: string | null;
+  last_seen_at: string | null;
+  last_ip: string | null;
+  last_country: string | null;
+  last_city: string | null;
 }
 
 export interface WorkspaceRow {
@@ -81,7 +92,10 @@ export function requirePermission(principal: Principal, permission: Permission):
   }
 }
 
-export const isPlatformAdmin = (email: string) => config.adminEmails.has(email.toLowerCase());
+/** Root admins come from RAAHGIR_ADMIN_EMAILS; others were granted access from the console. */
+export const isRootAdmin = (email: string) => config.adminEmails.has(email.toLowerCase());
+export const isPlatformAdmin = (db: Database, user: { id: string; email: string }) =>
+  isRootAdmin(user.email) || Boolean(db.one('SELECT 1 AS found FROM platform_admins WHERE user_id = ?', [user.id]));
 
 /* ------------------------------------------------------------------------------------------
  * Audit log and outgoing mail
@@ -180,6 +194,7 @@ export async function authenticate(db: Database, email: string, password: string
   if (!(await verifyPassword(password, user.password_hash))) {
     throw new HttpError(401, 'That email and password do not match.', 'bad_credentials');
   }
+  if (user.disabled_at) throw new HttpError(403, 'This account has been disabled. Contact support@raahgir.in.', 'account_disabled');
   return user;
 }
 
@@ -223,7 +238,7 @@ export function resolveSession(db: Database, token: string): Principal | null {
   const session = db.one<SessionRow>('SELECT * FROM sessions WHERE token_hash = ?', [sha256(token)]);
   if (!session || session.revoked_at || session.expires_at <= nowIso()) return null;
   const user = findUser(db, session.user_id);
-  if (!user) return null;
+  if (!user || user.disabled_at) return null;
 
   let workspace = findWorkspace(db, session.workspace_id);
   let role = workspace ? membership(db, workspace.id, user.id) : null;
@@ -240,7 +255,7 @@ export function resolveSession(db: Database, token: string): Principal | null {
   if (Date.parse(session.last_seen_at) < Date.now() - 10 * 60_000) {
     db.run('UPDATE sessions SET last_seen_at = ?, expires_at = ? WHERE id = ?', [nowIso(), addDaysIso(config.sessionDays), session.id]);
   }
-  return { user, workspace, role, sessionId: session.id, apiKeyId: null, isPlatformAdmin: isPlatformAdmin(user.email) };
+  return { user, workspace, role, sessionId: session.id, apiKeyId: null, isPlatformAdmin: isPlatformAdmin(db, user) };
 }
 
 export function revokeSession(db: Database, sessionId: string) {

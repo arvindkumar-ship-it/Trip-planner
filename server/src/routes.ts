@@ -6,11 +6,13 @@ import { parsePlanRequest } from './requests';
 import { Reply, Router, SESSION_COOKIE, type Ctx } from './router';
 import { limits } from './security';
 import * as accounts from './services/accounts';
+import * as admin from './services/admin';
 import * as billing from './services/billing';
 import * as platform from './services/platform';
 import * as trips from './services/trips';
 import { listCities, nextQuestion } from './api';
 import { normalizeEmail } from './util';
+import { VISITOR_COOKIE, geoOf, referrerHost, visitorOf } from './telemetry';
 import * as v from './validation';
 
 /** Every HTTP endpoint, grouped as the product is: auth, me, workspace, billing, trips, family, admin, API v1. */
@@ -56,6 +58,18 @@ function startSession(ctx: Ctx, userId: string, workspaceId: string) {
   ctx.principal = accounts.resolveSession(ctx.db, token);
 }
 
+
+/** Remembers where a new account came from: network, place, device and the site that sent them. */
+function stampSignup(ctx: Ctx, userId: string) {
+  ctx.app.telemetry.flush();
+  const visitor = ctx.cookies[VISITOR_COOKIE];
+  const first = visitor ? ctx.db.one<{ referrer: string | null }>("SELECT referrer FROM request_log WHERE visitor_id = ? AND kind = 'page' ORDER BY id LIMIT 1", [visitor]) : undefined;
+  const geo = geoOf(ctx.req);
+  ctx.db.run('UPDATE users SET signup_ip = ?, signup_ua = ?, signup_country = ?, signup_city = ?, signup_ref = ?, last_ip = ?, last_country = ?, last_city = ?, last_seen_at = ? WHERE id = ?', [
+    ctx.ip, ctx.userAgent.slice(0, 300), geo.country, geo.city, first?.referrer ?? null, ctx.ip, geo.country, geo.city, new Date().toISOString(), userId,
+  ]);
+}
+
 const role = (value: unknown, field: string) => v.oneOf(value, field, ['admin', 'planner', 'viewer'] as const);
 const depthOf = (value: unknown) => v.depth(value, 'depth');
 
@@ -69,6 +83,22 @@ export function buildRouter(): Router {
   r.add('GET', '/api/pricing', 'public', () => publicCatalog());
   r.add('GET', '/api/cities', 'public', () => listCities());
   r.add('POST', '/api/taste/next', 'public', async (ctx) => nextQuestion(await ctx.body()));
+
+  /** The web app reports each page view here: it is served from a CDN, so the API never sees it otherwise. */
+  r.add('POST', '/api/track', 'public', async (ctx) => {
+    limits.track.hit(`track:${ctx.ip}`, 'Too many page views reported.');
+    const json = v.object(await ctx.body(), 'body');
+    const visitor = visitorOf(ctx.cookies);
+    if (visitor.cookie) ctx.setCookie(VISITOR_COOKIE, visitor.id, 365 * 86_400);
+    const path = v.string(json.path, 'path', 200).replace(/[?#].*$/, '');
+    const referrer = referrerHost(typeof json.referrer === 'string' ? json.referrer : null, new URL(config.publicUrl).host);
+    const principal = ctx.cookies[SESSION_COOKIE] ? accounts.resolveSession(ctx.db, ctx.cookies[SESSION_COOKIE]!) : null;
+    ctx.app.telemetry.record({
+      at: new Date().toISOString(), kind: 'page', userId: principal?.user.id ?? null, workspaceId: principal?.workspace.id ?? null, apiKeyId: null, visitorId: visitor.id,
+      method: 'GET', route: 'page', path, status: 200, ms: 0, bytes: 0, ip: ctx.ip, ua: ctx.userAgent.slice(0, 300) || null, referrer, ...geoOf(ctx.req), internal: false,
+    });
+    return { ok: true };
+  });
 
   /** "Try it without an account": standard depth, short trips, a few per hour per visitor. */
   r.add('POST', '/api/plans', 'optional', async (ctx) => {
@@ -103,6 +133,7 @@ export function buildRouter(): Router {
       ctx.ip,
     );
     startSession(ctx, user.id, workspace.id);
+    stampSignup(ctx, user.id);
     return new Reply(201, sessionPayload(ctx));
   });
 
@@ -425,14 +456,83 @@ export function buildRouter(): Router {
 
   /* ---------------- Platform admin ---------------- */
 
-  r.add('GET', '/api/admin/overview', 'user', (ctx) => platform.adminOverview(ctx.db, ctx.who));
-  r.add('GET', '/api/admin/workspaces', 'user', (ctx) => platform.adminWorkspaces(ctx.db, ctx.who, (ctx.url.searchParams.get('q') ?? '').slice(0, 80)));
-  r.add('POST', '/api/admin/workspaces/:id/state', 'user', async (ctx) => {
+  const int = (value: string | null, fallback: number) => (value !== null && Number.isFinite(Number(value)) ? Number(value) : fallback);
+  const param = (ctx: Ctx, name: string, max = 80) => (ctx.url.searchParams.get(name) ?? '').slice(0, max);
+
+  r.add('GET', '/api/admin/live', 'user', (ctx) => admin.live(ctx.db, ctx.who, ctx.app.pool, ctx.app.telemetry));
+  r.add('GET', '/api/admin/overview', 'user', (ctx) => admin.overview(ctx.db, ctx.who, int(ctx.url.searchParams.get('days'), 30)));
+  r.add('GET', '/api/admin/traffic', 'user', (ctx) => admin.traffic(ctx.db, ctx.who, int(ctx.url.searchParams.get('hours'), 24)));
+  r.add('GET', '/api/admin/requests', 'user', (ctx) =>
+    admin.requests(ctx.db, ctx.who, {
+      userId: param(ctx, 'userId', 60),
+      route: param(ctx, 'route'),
+      ip: param(ctx, 'ip', 64),
+      status: param(ctx, 'status', 10),
+      kind: param(ctx, 'kind', 10),
+      includeInternal: ctx.url.searchParams.get('internal') === '1',
+      before: ctx.url.searchParams.get('before') ? int(ctx.url.searchParams.get('before'), 0) : null,
+    }),
+  );
+  r.add('GET', '/api/admin/users', 'user', (ctx) => admin.users(ctx.db, ctx.who, { q: param(ctx, 'q'), sort: param(ctx, 'sort', 12), filter: param(ctx, 'filter', 16), page: int(ctx.url.searchParams.get('page'), 0) }));
+  r.add('GET', '/api/admin/users/:id', 'user', (ctx) => admin.userDetail(ctx.db, ctx.who, ctx.params.id!));
+  r.add('POST', '/api/admin/users/:id/disable', 'user', async (ctx) => {
     const json = v.object(await ctx.body(), 'body');
-    platform.adminSetWorkspaceState(ctx.db, ctx.who, ctx.params.id!, v.oneOf(json.state, 'state', ['active', 'suspended'] as const), ctx.ip);
+    admin.setUserDisabled(ctx.db, ctx.who, ctx.params.id!, true, v.optionalText(json.reason, 'reason', 200) ?? null, ctx.ip, config.adminEmails);
     return { ok: true };
   });
-  r.add('GET', '/api/admin/outbox', 'user', (ctx) => platform.adminOutbox(ctx.db, ctx.who));
+  r.add('POST', '/api/admin/users/:id/enable', 'user', (ctx) => {
+    admin.setUserDisabled(ctx.db, ctx.who, ctx.params.id!, false, null, ctx.ip, config.adminEmails);
+    return { ok: true };
+  });
+  r.add('POST', '/api/admin/users/:id/revoke-sessions', 'user', (ctx) => admin.revokeUserSessions(ctx.db, ctx.who, ctx.params.id!, ctx.ip));
+  r.add('POST', '/api/admin/users/:id/verify-email', 'user', (ctx) => {
+    admin.adminVerifyEmail(ctx.db, ctx.who, ctx.params.id!, ctx.ip);
+    return { ok: true };
+  });
+  r.add('POST', '/api/admin/users/:id/send-reset', 'user', (ctx) => {
+    admin.adminSendReset(ctx.db, ctx.who, ctx.params.id!, ctx.ip);
+    return { ok: true };
+  });
+  r.add('POST', '/api/admin/users/:id/message', 'user', async (ctx) => {
+    const json = v.object(await ctx.body(), 'body');
+    admin.adminMessage(ctx.db, ctx.who, ctx.params.id!, v.string(json.subject, 'subject', 120), v.string(json.body, 'body', 2000), ctx.ip);
+    return { ok: true };
+  });
+  r.add('GET', '/api/admin/trips', 'user', (ctx) => admin.trips(ctx.db, ctx.who, { q: param(ctx, 'q'), cityId: param(ctx, 'cityId', 40), page: int(ctx.url.searchParams.get('page'), 0) }));
+  r.add('GET', '/api/admin/revenue', 'user', (ctx) => admin.revenue(ctx.db, ctx.who, int(ctx.url.searchParams.get('days'), 30)));
+  r.add('GET', '/api/admin/access', 'user', (ctx) => admin.access(ctx.db, ctx.who, config.adminEmails));
+  r.add('POST', '/api/admin/admins', 'user', async (ctx) => {
+    const json = v.object(await ctx.body(), 'body');
+    admin.grantAdmin(ctx.db, ctx.who, v.email(json.email, 'email'), ctx.ip);
+    return new Reply(201, { ok: true });
+  });
+  r.add('DELETE', '/api/admin/admins/:userId', 'user', (ctx) => admin.revokeAdmin(ctx.db, ctx.who, ctx.params.userId!, ctx.ip));
+  r.add('DELETE', '/api/admin/sessions/:id', 'user', (ctx) => admin.adminRevokeSession(ctx.db, ctx.who, ctx.params.id!, ctx.ip));
+  r.add('DELETE', '/api/admin/api-keys/:id', 'user', (ctx) => admin.adminRevokeKey(ctx.db, ctx.who, ctx.params.id!, ctx.ip));
+  r.add('DELETE', '/api/admin/shares/:id', 'user', (ctx) => admin.adminRevokeShare(ctx.db, ctx.who, ctx.params.id!, ctx.ip));
+  r.add('DELETE', '/api/admin/invitations/:id', 'user', (ctx) => admin.adminRevokeInvitation(ctx.db, ctx.who, ctx.params.id!, ctx.ip));
+  r.add('GET', '/api/admin/audit', 'user', (ctx) => admin.auditFeed(ctx.db, ctx.who, { before: ctx.url.searchParams.get('before') ? int(ctx.url.searchParams.get('before'), 0) : null, action: param(ctx, 'action', 40), userId: param(ctx, 'userId', 60) }));
+  r.add('GET', '/api/admin/workspaces', 'user', (ctx) => admin.workspaces(ctx.db, ctx.who, param(ctx, 'q')));
+  r.add('POST', '/api/admin/workspaces/:id/state', 'user', async (ctx) => {
+    const json = v.object(await ctx.body(), 'body');
+    admin.adminSetWorkspaceState(ctx.db, ctx.who, ctx.params.id!, v.oneOf(json.state, 'state', ['active', 'suspended'] as const), ctx.ip);
+    return { ok: true };
+  });
+  r.add('POST', '/api/admin/workspaces/:id/credits', 'user', async (ctx) => {
+    const json = v.object(await ctx.body(), 'body');
+    admin.adminGrantCredits(ctx.db, ctx.who, ctx.params.id!, v.integer(json.credits, 'credits', -1000, 1000), ctx.ip);
+    return { ok: true };
+  });
+  r.add('POST', '/api/admin/workspaces/:id/plan', 'user', async (ctx) => {
+    const json = v.object(await ctx.body(), 'body');
+    admin.adminSetPlan(ctx.db, ctx.who, ctx.params.id!, v.oneOf(json.planId, 'planId', ['free', 'yatri', 'agency'] as const), json.days === undefined ? 30 : v.integer(json.days, 'days', 1, 366), ctx.ip);
+    return { ok: true };
+  });
+  r.add('GET', '/api/admin/outbox', 'user', (ctx) => admin.outbox(ctx.db, ctx.who));
+  r.add('GET', '/api/admin/export', 'user', (ctx) => {
+    const file = admin.exportCsv(ctx.db, ctx.who, param(ctx, 'kind', 12), int(ctx.url.searchParams.get('hours'), 24 * 30), ctx.ip);
+    return new Reply(200, file.body, 'text/csv; charset=utf-8', { 'Content-Disposition': `attachment; filename="${file.filename}"` });
+  });
 
   /* ---------------- Public API v1 (agency keys) ---------------- */
 

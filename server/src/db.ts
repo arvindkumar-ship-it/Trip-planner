@@ -310,6 +310,55 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX audit_workspace ON audit_log(workspace_id, id);
   `,
+  `
+  ALTER TABLE users ADD COLUMN disabled_at TEXT;
+  ALTER TABLE users ADD COLUMN disabled_reason TEXT;
+  ALTER TABLE users ADD COLUMN signup_ip TEXT;
+  ALTER TABLE users ADD COLUMN signup_ua TEXT;
+  ALTER TABLE users ADD COLUMN signup_country TEXT;
+  ALTER TABLE users ADD COLUMN signup_city TEXT;
+  ALTER TABLE users ADD COLUMN signup_ref TEXT;
+  ALTER TABLE users ADD COLUMN last_seen_at TEXT;
+  ALTER TABLE users ADD COLUMN last_ip TEXT;
+  ALTER TABLE users ADD COLUMN last_country TEXT;
+  ALTER TABLE users ADD COLUMN last_city TEXT;
+
+  -- One row per API call (kind 'api') or page view reported by the web app (kind 'page').
+  CREATE TABLE request_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('api', 'page')),
+    user_id TEXT,
+    workspace_id TEXT,
+    api_key_id TEXT,
+    visitor_id TEXT,
+    method TEXT NOT NULL,
+    route TEXT NOT NULL,
+    path TEXT NOT NULL,
+    status INTEGER NOT NULL,
+    ms REAL NOT NULL DEFAULT 0,
+    bytes INTEGER NOT NULL DEFAULT 0,
+    ip TEXT,
+    ua TEXT,
+    referrer TEXT,
+    country TEXT,
+    region TEXT,
+    city TEXT,
+    internal INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX request_log_at ON request_log(at);
+  CREATE INDEX request_log_user ON request_log(user_id, at);
+  CREATE INDEX request_log_visitor ON request_log(visitor_id, at);
+  CREATE INDEX request_log_route ON request_log(route, at);
+  CREATE INDEX audit_user ON audit_log(user_id, id);
+
+  -- Operators added from the console. Admins named in RAAHGIR_ADMIN_EMAILS are the roots and are not listed here.
+  CREATE TABLE platform_admins (
+    user_id TEXT PRIMARY KEY REFERENCES users(id),
+    granted_by TEXT NOT NULL REFERENCES users(id),
+    granted_at TEXT NOT NULL
+  );
+  `,
 ];
 
 function migrate(db: Database) {

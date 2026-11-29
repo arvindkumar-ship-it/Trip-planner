@@ -50,7 +50,7 @@ export function resolveApiKey(db: Database, secret: string): Principal | null {
   const user = findUser(db, key.created_by);
   const workspace = findWorkspace(db, key.workspace_id);
   // A key dies with its creator's membership: removing someone from the agency stops their keys.
-  if (!user || !workspace || !membership(db, workspace.id, user.id)) return null;
+  if (!user || user.disabled_at || !workspace || !membership(db, workspace.id, user.id)) return null;
   if (!entitlementOf(db, workspace.id).plan.limits.apiAccess) throw new HttpError(402, 'API access is part of the Agency plan. This workspace’s plan has lapsed.', 'upgrade_required');
   if (!key.last_used_at || Date.parse(key.last_used_at) < Date.now() - 60_000) db.run('UPDATE api_keys SET last_used_at = ? WHERE id = ?', [nowIso(), key.id]);
   return { user, workspace, role: 'planner', sessionId: null, apiKeyId: key.id, isPlatformAdmin: false };
@@ -71,70 +71,4 @@ export function listAudit(db: Database, principal: Principal, before: number | n
     entries: rows.map((row) => ({ id: Number(row.id), action: row.action, target: row.target, meta: parseJson(row.meta_json, null), ip: row.ip, at: row.created_at, actor: row.actor ?? 'System' })),
     nextBefore: rows.length === 50 ? Number(rows.at(-1)!.id) : null,
   };
-}
-
-/* ==========================================================================================
- * Platform admin (RAAHGIR_ADMIN_EMAILS): the operator's view of the business.
- * ======================================================================================== */
-
-function requireAdmin(principal: Principal) {
-  if (!principal.isPlatformAdmin) throw new HttpError(404, 'Not found.');
-}
-
-export function adminOverview(db: Database, principal: Principal) {
-  requireAdmin(principal);
-  const count = (sql: string, params: Array<string | number> = []) => Number(db.one<{ n: number }>(sql, params)!.n);
-  const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
-  const planMix = db.all<{ plan_id: string; n: number }>(
-    "SELECT plan_id, COUNT(*) AS n FROM subscriptions WHERE plan_id = 'free' OR current_period_end > ? GROUP BY plan_id",
-    [nowIso()],
-  );
-  const daily = db.all<{ day: string; runs: number }>("SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS runs FROM plan_runs WHERE created_at > ? AND status = 'done' GROUP BY day ORDER BY day", [since]);
-  return {
-    users: count('SELECT COUNT(*) AS n FROM users WHERE deleted_at IS NULL'),
-    newUsers30d: count('SELECT COUNT(*) AS n FROM users WHERE created_at > ? AND deleted_at IS NULL', [since]),
-    workspaces: count('SELECT COUNT(*) AS n FROM workspaces'),
-    agencies: count("SELECT COUNT(*) AS n FROM workspaces WHERE kind = 'agency'"),
-    trips: count('SELECT COUNT(*) AS n FROM trips'),
-    plans30d: count("SELECT COUNT(*) AS n FROM plan_runs WHERE created_at > ? AND status = 'done'", [since]),
-    deepPlans30d: count("SELECT COUNT(*) AS n FROM plan_runs WHERE created_at > ? AND status = 'done' AND depth = 'deep'", [since]),
-    revenue30dPaise: count("SELECT COALESCE(SUM(amount_paise), 0) AS n FROM billing_orders WHERE status = 'paid' AND gateway = 'razorpay' AND paid_at > ?", [since]),
-    demoRevenue30dPaise: count("SELECT COALESCE(SUM(amount_paise), 0) AS n FROM billing_orders WHERE status = 'paid' AND gateway = 'demo' AND paid_at > ?", [since]),
-    feedbackConsented: count('SELECT COUNT(*) AS n FROM feedback WHERE consent_model = 1'),
-    planMix: planMix.map((row) => ({ plan: row.plan_id, workspaces: Number(row.n) })),
-    dailyPlans: daily.map((row) => ({ day: row.day, runs: Number(row.runs) })),
-  };
-}
-
-export function adminWorkspaces(db: Database, principal: Principal, query: string) {
-  requireAdmin(principal);
-  const like = `%${query.replace(/[%_]/g, '')}%`;
-  return db
-    .all<{ id: string; name: string; kind: string; state: string; created_at: string; owner_email: string; plan_id: string; trips: number; members: number }>(
-      `SELECT w.id, w.name, w.kind, w.state, w.created_at, u.email AS owner_email, COALESCE(s.plan_id, 'free') AS plan_id,
-        (SELECT COUNT(*) FROM trips t WHERE t.workspace_id = w.id) AS trips,
-        (SELECT COUNT(*) FROM memberships m WHERE m.workspace_id = w.id) AS members
-       FROM workspaces w JOIN users u ON u.id = w.owner_id LEFT JOIN subscriptions s ON s.workspace_id = w.id
-       WHERE w.name LIKE ? OR u.email LIKE ? ORDER BY w.created_at DESC LIMIT 100`,
-      [like, like],
-    )
-    .map((row) => ({ id: row.id, name: row.name, kind: row.kind, state: row.state, createdAt: row.created_at, ownerEmail: row.owner_email, plan: row.plan_id, trips: Number(row.trips), members: Number(row.members) }));
-}
-
-export function adminSetWorkspaceState(db: Database, principal: Principal, workspaceId: string, state: 'active' | 'suspended', ip: string) {
-  requireAdmin(principal);
-  const changed = db.run('UPDATE workspaces SET state = ? WHERE id = ?', [state, workspaceId]).changes;
-  if (!changed) throw new HttpError(404, 'Workspace not found.');
-  audit(db, { workspaceId, userId: principal.user.id, action: state === 'suspended' ? 'admin.workspace_suspended' : 'admin.workspace_restored', ip });
-}
-
-export function adminOutbox(db: Database, principal: Principal) {
-  requireAdmin(principal);
-  return db.all<{ id: string; to_email: string; subject: string; body: string; created_at: string }>('SELECT * FROM outbox ORDER BY created_at DESC LIMIT 50').map((m) => ({
-    id: m.id,
-    to: m.to_email,
-    subject: m.subject,
-    body: m.body,
-    at: m.created_at,
-  }));
 }

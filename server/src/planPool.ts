@@ -23,7 +23,7 @@ export class PlanPool {
   private nextId = 1;
 
   constructor(
-    size: number,
+    private readonly size: number,
     private readonly maxQueue: number,
   ) {
     for (let i = 0; i < size; i++) this.idle.push(this.spawn());
@@ -37,6 +37,11 @@ export class PlanPool {
       this.queue.push({ job: { id: this.nextId++, trip, depth }, resolve, reject });
       this.dispatch();
     });
+  }
+
+  /** Current load, for the operator's console. */
+  stats() {
+    return { workers: this.size, idle: this.idle.length, busy: this.running.size, queued: this.queue.length, maxQueue: this.maxQueue };
   }
 
   async close(): Promise<void> {

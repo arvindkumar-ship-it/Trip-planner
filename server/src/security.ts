@@ -89,4 +89,5 @@ export const limits = {
   anonymousPlan: new RateLimiter(5, 60 * 60_000),
   apiKey: new RateLimiter(60, 60_000),
   sharedView: new RateLimiter(120, 60_000),
+  track: new RateLimiter(240, 60_000),
 };
