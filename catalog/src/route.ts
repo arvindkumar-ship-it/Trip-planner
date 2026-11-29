@@ -167,13 +167,18 @@ const addDays = (date: string, count: number): string => new Date(Date.parse(`${
 const visitedIds = (plan: Plan | null): string[] =>
   (plan?.days ?? []).flatMap((day) => day.items.flatMap((item) => (item.kind === 'visit' ? [item.placeId] : [])));
 
+export interface PlanOptions {
+  /** Later departure for a driving day, by date ("YYYY-MM-DD") to minutes after midnight. Other days use the request's day start. */
+  leaveAt?: Record<string, number>;
+}
+
 /**
  * Plans every base of a route. `request.cityId`, `days`, `startDate` and
  * `base` are taken from the route; everything else (travellers, must-sees,
  * exclusions, day hours) is used as given. Throws RouteError when the route
  * breaks a blocking rule.
  */
-export function planMultiCity(route: RouteBase[], request: TripRequest, depth: Depth): MultiCityPlan {
+export function planMultiCity(route: RouteBase[], request: TripRequest, depth: Depth, options: PlanOptions = {}): MultiCityPlan {
   const issues = checkRoute(route);
   if (issues.some((issue) => issue.severity === 'block')) throw new RouteError(issues);
 
@@ -195,12 +200,13 @@ export function planMultiCity(route: RouteBase[], request: TripRequest, depth: D
     if (index > 0) {
       const from = route[index - 1]!.cityId;
       const drive = intercityLeg(from, city.id) as IntercityLeg;
+      const departure = options.leaveAt?.[startDate] ?? request.dayStart;
       const driveMinutes = Math.round(drive.minutes * DRIVE_SLACK);
-      const arrival = Math.ceil((request.dayStart + driveMinutes + SETTLE_IN_MINUTES) / 15) * 15;
+      const arrival = Math.ceil((departure + driveMinutes + SETTLE_IN_MINUTES) / 15) * 15;
       const canSightsee = drive.minutes <= TRAVEL_ONLY_MINUTES && request.dayEnd - arrival >= MIN_SIGHTSEEING_MINUTES;
       const arrivalPlan = canSightsee ? planTrip(city, forCity({ startDate, days: 1, dayStart: arrival }), depth) : null;
       visitedIds(arrivalPlan).forEach((id) => used.add(id));
-      transfer = { date: startDate, fromCityId: from, drive, leaveAt: toClock(request.dayStart), arriveAt: toClock(Math.min(arrival, toMinutes('23:59'))), plan: arrivalPlan };
+      transfer = { date: startDate, fromCityId: from, drive, leaveAt: toClock(departure), arriveAt: toClock(Math.min(arrival, toMinutes('23:59'))), plan: arrivalPlan };
       restFrom = offset + 1;
     }
 
