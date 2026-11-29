@@ -7,6 +7,7 @@ import { Badge, CopyField, EmptyState, ErrorOrUpgrade, Loading, LoadError, Modal
 import { Button, Field, MemberChip, Notice, Segmented } from '../../components/ui';
 import { CATEGORY_LABELS, formatDate } from '../../labels';
 import { Planner } from '../Planner';
+import { ItineraryTab } from './ItineraryTab';
 import { PlanView } from '../PlanView';
 import { TripTile } from './Dashboard';
 
@@ -143,7 +144,7 @@ export function NewTrip() {
  * A saved trip: plan, history, sharing, feedback
  * ======================================================================================== */
 
-type Tab = 'plan' | 'history' | 'share' | 'feedback';
+type Tab = 'plan' | 'route' | 'history' | 'share' | 'feedback';
 
 export function TripPage({ id }: { id: string }) {
   const session = useSignedIn();
@@ -248,6 +249,7 @@ export function TripPage({ id }: { id: string }) {
         {(
           [
             ['plan', 'Plan'],
+            ['route', 'Route and map'],
             ['history', `History (${data.versions.length})`],
             ['share', `Share${data.shareLinks.length ? ` (${data.shareLinks.length})` : ''}`],
             ['feedback', 'After the trip'],
@@ -278,6 +280,8 @@ export function TripPage({ id }: { id: string }) {
             The details are saved. Planning takes a few seconds and uses one plan from this month’s allowance.
           </EmptyState>
         )
+      ) : tab === 'route' ? (
+        <ItineraryTab tripId={id} canEdit={canEdit} canCalendar={session.entitlement.limits.calendarExport} />
       ) : tab === 'history' ? (
         <History detail={data} onView={(v) => { setVersion(v); setTab('plan'); }} />
       ) : tab === 'share' ? (

@@ -1,4 +1,4 @@
-import type { Category, Plan, Tag } from '@raahgir/engine';
+import type { Category, DayAssessment, DayFlag, FatigueLevel, Plan, Tag } from '@raahgir/engine';
 import { dislikedTags, likedTags, type DraftMember, type DraftTrip } from './draft';
 
 /* ------------------------------------------------------------------------------------------
@@ -222,6 +222,123 @@ export class ApiError extends Error {
 }
 
 /** Fired when any call finds the session gone, so the app can send the person to sign in. */
+/* ------------------------------------------------------------------------------------------
+ * Multi-city itinerary (Stage 6 and 7). Every minute and rupee here is an estimate.
+ * ---------------------------------------------------------------------------------------- */
+
+export type Pace = 'relaxed' | 'balanced' | 'fast';
+
+export interface ItineraryOption {
+  pace: Pace;
+  label: string;
+  bases: number;
+  nightsPerBase: { min: number; max: number };
+  route: Array<{ cityId: string; cityName: string; nights: number }>;
+  activitiesPerDay: number;
+  intercityMinutes: number;
+  localTravelMinutes: number;
+  fatigue: { level: FatigueLevel; score: number; basis: 'estimated' };
+  budget: { lowInr: number; highInr: number; excludes: string; basis: 'estimated' };
+  bestFor: string;
+  tradeOffs: string[];
+  issues: Array<{ severity: 'block' | 'warn'; message: string }>;
+}
+
+export interface ItineraryImpact {
+  lines: string[];
+}
+
+export interface ItineraryAlternative {
+  id: string;
+  title: string;
+  why: string;
+  impact: ItineraryImpact;
+}
+
+export interface ItineraryProposal {
+  proposalId: string;
+  baseVersion: number;
+  alternatives: ItineraryAlternative[];
+}
+
+export type ReplanChange = { kind: 'too-packed' } | { kind: 'late-start'; date: string; delayMinutes: number } | { kind: 'skip-city'; cityId: string };
+
+export interface LatLng {
+  lat: number;
+  lng: number;
+}
+
+export interface MapStop extends LatLng {
+  id: string;
+  name: string;
+  rest: boolean;
+  start: string;
+  end: string;
+  travelMinutes: number;
+}
+
+export interface MapSegment {
+  from: LatLng;
+  to: LatLng;
+  minutes: number;
+  kind: 'drive' | 'local';
+}
+
+export interface MapDayData {
+  dayNumber: number;
+  date: string;
+  cityId: string;
+  cityName: string;
+  stops: MapStop[];
+  segments: MapSegment[];
+  assessment: DayAssessment | null;
+  editable: boolean;
+}
+
+export interface MapPinData extends LatLng {
+  id: string;
+  roles: Array<'pickup' | 'drop' | 'stay' | 'activity'>;
+  name: string;
+  days: number[];
+}
+
+export interface ItineraryMapData {
+  pins: MapPinData[];
+  days: MapDayData[];
+  basis: 'estimated';
+}
+
+export interface ItinerarySummary {
+  cities: string[];
+  travelMinutes: number;
+  fatigue: { level: FatigueLevel; score: number };
+  budgetInr: { low: number; high: number };
+}
+
+export interface ItineraryDetail {
+  tripId: string;
+  latestVersion: number;
+  current: {
+    version: number;
+    source: 'initial' | 'replan' | 'restore' | 'edit';
+    note: string;
+    createdAt: string;
+    route: Array<{ cityId: string; nights: number }>;
+    summary: ItinerarySummary;
+  };
+  map: ItineraryMapData;
+  notice: string;
+  versions: Array<{ version: number; source: string; note: string; createdAt: string; createdBy: string; summary: ItinerarySummary }>;
+}
+
+export interface ItineraryPreview {
+  baseVersion: number;
+  date: string;
+  impact: ItineraryImpact;
+  map: ItineraryMapData;
+  notice: string;
+}
+
 export const SESSION_EXPIRED_EVENT = 'raahgir:session-expired';
 
 export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -343,6 +460,17 @@ export const api = {
   share: (id: string, expiresInDays: number | null) => post<ShareLink>(`/api/trips/${id}/share`, { expiresInDays }),
   revokeShare: (id: string, linkId: string) => del(`/api/trips/${id}/share/${linkId}`),
   saveFeedback: (id: string, entries: TripDetail['feedback']) => put(`/api/trips/${id}/feedback`, { entries }),
+
+  /* Multi-city itinerary */
+  itinerary: (id: string, version?: number) => get<ItineraryDetail>(`/api/trips/${id}/itinerary${version ? `?version=${version}` : ''}`),
+  itineraryOptions: (id: string, cityIds?: string[]) => post<{ optionsId: string; options: ItineraryOption[] }>(`/api/trips/${id}/itinerary/options`, cityIds ? { cityIds } : {}),
+  startItinerary: (id: string, optionsId: string, pace: Pace) => post<{ version: number }>(`/api/trips/${id}/itinerary`, { optionsId, pace }),
+  previewReorder: (id: string, date: string, order: string[]) => post<ItineraryPreview>(`/api/trips/${id}/itinerary/reorder`, { date, order }),
+  commitReorder: (id: string, date: string, order: string[], baseVersion: number) => post<{ version: number }>(`/api/trips/${id}/itinerary/reorder`, { date, order, commit: true, baseVersion }),
+  itineraryReplan: (id: string, change: ReplanChange) => post<ItineraryProposal>(`/api/trips/${id}/itinerary/replan`, { change }),
+  approveReplan: (id: string, proposalId: string, alternativeId: string) => post<{ version: number }>(`/api/trips/${id}/itinerary/replan/${proposalId}/approve`, { alternativeId }),
+  rejectReplan: (id: string, proposalId: string) => post(`/api/trips/${id}/itinerary/replan/${proposalId}/reject`),
+  restoreItinerary: (id: string, version: number) => post<{ version: number }>(`/api/trips/${id}/itinerary/restore`, { version }),
 
   /* Family */
   travellers: () => get<SavedTraveller[]>('/api/travellers'),
