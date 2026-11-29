@@ -14,6 +14,8 @@ import { ranthambore } from './ranthambore';
 import { shekhawati } from './shekhawati';
 import { udaipur } from './udaipur';
 
+export { DIRECT_ROADS, driveText, intercityLeg, type IntercityLeg } from './intercity';
+
 /**
  * Every city Raahgir plans, in the order the city picker shows them: Jaipur
  * first (the default draft city), then Rajasthan's main circuits.
