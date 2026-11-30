@@ -254,7 +254,16 @@ function chooseSplit(
 
   let best: { split: Split; gain: number } | undefined;
   for (const alternative of sideTripsFor(place, scheduled, context)) {
-    const gainOf = (member: Member) => splitGain(member, alternative);
+    // Each member's gain is asked several times below (who wants to go, family rules, the total); work it out once.
+    const gains = new Map<string, number>();
+    const gainOf = (member: Member) => {
+      let gain = gains.get(member.id);
+      if (gain === undefined) {
+        gain = splitGain(member, alternative);
+        gains.set(member.id, gain);
+      }
+      return gain;
+    };
     const wanted = members.filter((member) => !canAccess(member, place) || gainOf(member) > SPLIT_COST);
     const leavers = withFamilyRules(wanted, members, gainOf);
     if (!leavers || leavers.length === 0) continue;

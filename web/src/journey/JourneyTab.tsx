@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { ApiError, api, type ItineraryDetail, type ItineraryOption, type Pace, type SharedItinerary } from '../api';
+import { ApiError, api, waitForJob, type ItineraryDetail, type ItineraryOption, type Pace, type SharedItinerary } from '../api';
 import type { DraftTrip } from '../draft';
 import { Link, navigate, useDocumentTitle, useLocation } from '../router';
 import { Journey } from './Journey';
@@ -74,7 +74,7 @@ export function JourneyTab({
   useEffect(() => {
     if (!missing || !canEdit || options) return;
     let live = true;
-    api.itineraryOptions(tripId).then(
+    waitForJob(() => api.itineraryOptionsStart(tripId), (jobId) => api.itineraryOptionsJob(tripId, jobId)).then(
       (answer) => {
         if (!live) return;
         setOptions(answer);

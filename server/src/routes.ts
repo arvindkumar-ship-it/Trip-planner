@@ -14,6 +14,8 @@ import * as itineraries from './services/itineraries';
 import * as trips from './services/trips';
 import * as geo from './services/geo';
 import * as live from './services/live';
+import * as jobs from './services/jobs';
+import { createHash } from 'node:crypto';
 import { BUDGETS, sanitizeDraft } from './draft';
 import { listCities, nextQuestion } from './api';
 import { normalizeEmail, parseJson } from './util';
@@ -212,10 +214,21 @@ export function buildRouter(): Router {
 
   /** "See your three routes" before signing up. Nothing is saved. */
   r.add('POST', '/api/try/options', 'optional', async (ctx) => {
-    limits.previewOptions.hit(`preview:${ctx.ip}`, 'You have previewed a few trips already. Create a free account to keep planning and save your trips.');
     const json = v.object(await ctx.body(), 'body');
-    return itineraries.previewOptions(ctx.app.pool, sanitizeDraft(json.draft));
+    const draft = sanitizeDraft(json.draft);
+    // The job id (96 random bits) is what lets a visitor read their preview back; behind a proxy the
+    // address a request comes from can change between calls, so it cannot be the key.
+    const owner = 'preview';
+    const dedupe = `preview:${createHash('sha256').update(`${ctx.ip}:${JSON.stringify(draft)}`).digest('base64url')}`;
+    // Asking again for a preview already being planned (a reload) is not another preview.
+    if (!(json.async === true && jobs.findJob(owner, dedupe))) {
+      limits.previewOptions.hit(`preview:${ctx.ip}`, 'You have previewed a few trips already. Create a free account to keep planning and save your trips.');
+    }
+    if (json.async !== true) return itineraries.previewOptions(ctx.app.pool, draft);
+    return new Reply(202, jobs.startJob(owner, dedupe, () => itineraries.previewOptions(ctx.app.pool, draft)));
   });
+
+  r.add('GET', '/api/try/options/:jobId', 'optional', (ctx) => jobs.readJob('preview', v.string(ctx.params.jobId, 'jobId', 60)));
 
   /* Live trip day through a share link: a family member's phone needs no account. */
   const sharedTrip = (ctx: Ctx) => {
@@ -589,7 +602,17 @@ export function buildRouter(): Router {
   r.add('POST', '/api/trips/:id/itinerary/options', 'user', async (ctx) => {
     const json = v.object(await ctx.body(), 'body');
     const cityIds = json.cityIds === undefined ? undefined : v.list(json.cityIds, 'cityIds', 6, (entry, field) => v.string(entry, field, 40));
-    return itineraries.planOptions(ctx.db, ctx.app.pool, ctx.who, ctx.params.id!, cityIds, ctx.ip);
+    if (json.async !== true) return itineraries.planOptions(ctx.db, ctx.app.pool, ctx.who, ctx.params.id!, cityIds, ctx.ip);
+    // Planning a long trip can outlast the web proxy's two minutes: start it and let the app ask for it.
+    const trip = trips.loadTrip(ctx.db, ctx.who, ctx.params.id!);
+    const who = ctx.who;
+    const state = jobs.startJob(`ws:${who.workspace.id}`, `options:${trip.id}:${JSON.stringify(cityIds ?? null)}`, () => itineraries.planOptions(ctx.db, ctx.app.pool, who, trip.id, cityIds, ctx.ip));
+    return new Reply(202, state);
+  });
+
+  r.add('GET', '/api/trips/:id/itinerary/options/:jobId', 'user', (ctx) => {
+    trips.loadTrip(ctx.db, ctx.who, ctx.params.id!);
+    return jobs.readJob(`ws:${ctx.who.workspace.id}`, v.string(ctx.params.jobId, 'jobId', 60));
   });
 
   r.add('POST', '/api/trips/:id/itinerary', 'user', async (ctx) => {

@@ -194,3 +194,23 @@ describe('the health check', () => {
     }
   });
 });
+
+describe('planning in the background', () => {
+  it('starts a preview, answers at once with a job, gives the same job to a reload, and finishes', async () => {
+    const client = new Client();
+    const short = { ...draft, days: 2, mustSee: [], members: draft.members.map((member) => ({ ...member, mustSee: [] })) };
+    const started = await client.call('POST', '/api/try/options', { draft: short, async: true });
+    assert.equal(started.status, 202);
+    assert.ok(['running', 'done'].includes(started.body.status));
+    const again = await client.call('POST', '/api/try/options', { draft: short, async: true });
+    assert.equal(again.body.jobId, started.body.jobId, 'a reload does not start a second plan');
+    let job = started.body;
+    for (let attempt = 0; attempt < 120 && job.status === 'running'; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      job = (await client.call('GET', `/api/try/options/${job.jobId}`)).body;
+    }
+    assert.equal(job.status, 'done', JSON.stringify(job));
+    assert.equal(job.result.options.length, 3);
+    assert.equal((await client.call('GET', '/api/try/options/job_nope')).status, 404);
+  });
+});

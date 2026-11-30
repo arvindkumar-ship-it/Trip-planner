@@ -516,7 +516,7 @@ function RouteLegend({ legs, focus, onFocus, startName, expanded }: { legs: DayL
             <li key={leg.index} className={focus && leg.stopId === focus ? 'is-focus' : ''}>
               <button type="button" onMouseEnter={() => leg.stopId && onFocus(leg.stopId)} onMouseLeave={() => onFocus(null)} onFocus={() => leg.stopId && onFocus(leg.stopId)} onBlur={() => onFocus(null)} onClick={() => leg.stopId && onFocus(focus === leg.stopId ? null : leg.stopId)}>
                 <span className="c-legend__line" style={{ background: leg.colour }} aria-hidden="true" />
-                {leg.number ? <span className="c-legend__num" style={{ background: leg.colour }}>{leg.number}</span> : <span className={`c-legend__mark c-legend__mark--${leg.style === 'return' ? 'hotel' : 'drive'}`} aria-hidden="true" />}
+                {leg.number ? <span className="c-legend__num" style={{ background: leg.colour }}>{leg.number}</span> : <span className={`c-legend__mark c-legend__mark--${leg.style === 'drive' ? 'drive' : 'hotel'}`} aria-hidden="true" />}
                 <span className="c-legend__to">{leg.to}</span>
                 <span className="c-legend__min">{duration(leg.minutes)}</span>
               </button>

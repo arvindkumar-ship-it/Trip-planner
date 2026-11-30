@@ -458,6 +458,35 @@ export interface ItineraryDetail {
 
 export type Budget = 'simple' | 'comfortable' | 'luxury';
 
+/** Planning that runs in the background on the server: started once, then asked for until done. */
+export type PlanJob<T> =
+  | { status: 'running'; jobId: string; elapsedMs: number }
+  | { status: 'done'; jobId: string; elapsedMs: number; result: T }
+  | { status: 'failed'; jobId: string; elapsedMs: number; error: { message: string; status: number; code?: string } };
+
+/**
+ * Starts a background plan and waits for it, asking every two seconds. Network hiccups while
+ * waiting (a phone changing towers) are retried; only the server's own "failed" ends the wait.
+ */
+export async function waitForJob<T>(start: () => Promise<PlanJob<T>>, read: (jobId: string) => Promise<PlanJob<T>>, signal?: { cancelled: boolean }): Promise<T> {
+  let job = await start();
+  let misses = 0;
+  while (job.status === 'running') {
+    await new Promise((resolve) => window.setTimeout(resolve, 2000));
+    if (signal?.cancelled) throw new ApiError('Cancelled.', 0, 'cancelled');
+    try {
+      job = await read(job.jobId);
+      misses = 0;
+    } catch (error) {
+      // A lost job (the server restarted) is started again; a passing network error is waited out.
+      if (error instanceof ApiError && error.status === 404) job = await start();
+      else if (++misses > 10) throw error;
+    }
+  }
+  if (job.status === 'failed') throw new ApiError(job.error.message, job.error.status, job.error.code);
+  return job.result;
+}
+
 export interface SharedItinerary {
   title: string;
   route: Array<{ cityId: string; cityName: string; nights: number }>;
@@ -629,6 +658,11 @@ export const api = {
   photos: (ids: string[], width = 1200) => get<{ photos: PlacePhoto[] }>(`/api/photos?ids=${ids.map(encodeURIComponent).join(',')}&w=${width}`),
   hotels: (cityId: string, checkin: string, checkout: string, adults: number, budget: Budget) =>
     get<HotelAnswer>(`/api/hotels?cityId=${encodeURIComponent(cityId)}&checkin=${checkin}&checkout=${checkout}&adults=${adults}&budget=${budget}`),
+  /** Starts planning the three routes in the background; ask `optionsJob` until it is done. */
+  itineraryOptionsStart: (id: string, cityIds?: string[]) => request<PlanJob<{ optionsId: string; options: ItineraryOption[] }>>('POST', `/api/trips/${id}/itinerary/options`, { async: true, ...(cityIds ? { cityIds } : {}) }),
+  itineraryOptionsJob: (id: string, jobId: string) => get<PlanJob<{ optionsId: string; options: ItineraryOption[] }>>(`/api/trips/${id}/itinerary/options/${encodeURIComponent(jobId)}`),
+  tryOptionsStart: (draft: DraftTrip) => request<PlanJob<{ options: ItineraryOption[] }>>('POST', '/api/try/options', { draft, async: true }),
+  tryOptionsJob: (jobId: string) => get<PlanJob<{ options: ItineraryOption[] }>>(`/api/try/options/${encodeURIComponent(jobId)}`),
   /** The three routes for a draft that is not saved yet (no account needed). */
   tryOptions: (draft: DraftTrip) => post<{ options: ItineraryOption[] }>('/api/try/options', { draft }),
   sharedItinerary: (token: string) => get<SharedItinerary>(`/api/share/${encodeURIComponent(token)}/itinerary`),

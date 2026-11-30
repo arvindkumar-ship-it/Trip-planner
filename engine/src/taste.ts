@@ -47,8 +47,20 @@ export function features(place: Place): number[] {
 
 /** How much a person would enjoy a place, ignoring time and fatigue, 0..1. */
 export function interest(taste: TasteWeights, place: Place): number {
-  return sigmoid(dot(toVector(taste), features(place)) + INTEREST_BIAS);
+  // The planner asks this millions of times for the same few people and places; the answer never changes.
+  let byPlace = INTEREST_CACHE.get(taste);
+  if (!byPlace) {
+    byPlace = new WeakMap();
+    INTEREST_CACHE.set(taste, byPlace);
+  }
+  let value = byPlace.get(place);
+  if (value === undefined) {
+    value = sigmoid(dot(toVector(taste), features(place)) + INTEREST_BIAS);
+    byPlace.set(place, value);
+  }
+  return value;
 }
+const INTEREST_CACHE = new WeakMap<TasteWeights, WeakMap<Place, number>>();
 
 export function fitTaste(prior: TasteWeights, comparisons: Comparison[], places: Map<string, Place>): TasteWeights {
   const w0 = toVector(prior);

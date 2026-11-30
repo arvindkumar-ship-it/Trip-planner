@@ -29,12 +29,24 @@ export interface Point {
   lng: number;
 }
 
+const RADIANS = Math.PI / 180;
+const DISTANCES = new WeakMap<Point, WeakMap<Point, number>>();
+
 export function distanceKm(a: Point, b: Point): number {
-  const toRad = (degrees: number) => (degrees * Math.PI) / 180;
-  const dLat = toRad(b.lat - a.lat);
-  const dLng = toRad(b.lng - a.lng);
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2;
-  return 2 * EARTH_RADIUS_KM * Math.asin(Math.sqrt(h));
+  // Places and bases are the same objects throughout a plan, and the search asks for the same pairs again and again.
+  let fromA = DISTANCES.get(a);
+  const known = fromA?.get(b);
+  if (known !== undefined) return known;
+  const dLat = (b.lat - a.lat) * RADIANS;
+  const dLng = (b.lng - a.lng) * RADIANS;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * RADIANS) * Math.cos(b.lat * RADIANS) * Math.sin(dLng / 2) ** 2;
+  const distance = 2 * EARTH_RADIUS_KM * Math.asin(Math.sqrt(h));
+  if (!fromA) {
+    fromA = new WeakMap();
+    DISTANCES.set(a, fromA);
+  }
+  fromA.set(b, distance);
+  return distance;
 }
 
 /**

@@ -1,5 +1,32 @@
+# Litestream copies the SQLite database to Backblaze B2 as it changes, and restores it when the
+# server starts on a fresh disk (Render's free disk is wiped on every restart).
+#
+# B2 charges for listing a bucket (Class C: 2,500 free a day, then billed or capped). Litestream's
+# defaults list every 15 seconds for L0 retention and every 30 seconds for L1 compaction, which is
+# about 9,000 lists a day and hits the free cap by mid-day ("Transaction cap exceeded"). Once the
+# cap is hit, old files are not cleaned up, and a restart cannot restore the database.
+#
+# The intervals below keep it to roughly 500 lists a day. Uploads (Class A) are free on B2, so new
+# changes still leave the server within seconds; only housekeeping runs less often.
+
 access-key-id: ${B2_KEY_ID}
 secret-access-key: ${B2_APP_KEY}
+
+# Housekeeping: L0 files are checked every 5 minutes (it must run more often than L1 compaction)
+# and kept 15 minutes after they are compacted.
+l0-retention: 15m
+l0-retention-check-interval: 5m
+
+# Compaction levels: every 10 minutes, every 2 hours, once a day.
+levels:
+  - interval: 10m
+  - interval: 2h
+  - interval: 24h
+
+# One full snapshot a day, three days kept: room to restore from a bad day.
+snapshot:
+  interval: 24h
+  retention: 72h
 
 dbs:
   - path: ${RAAHGIR_DB}
@@ -8,3 +35,5 @@ dbs:
       bucket: ${B2_BUCKET}
       path: raahgir
       endpoint: ${B2_ENDPOINT}
+      # New changes are uploaded within 5 seconds (uploads are free on B2).
+      sync-interval: 5s

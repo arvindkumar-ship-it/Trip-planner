@@ -20,6 +20,22 @@ import { addDays, monthOf, toMinutes, weekdayOf } from './time';
  */
 
 const SEARCH_ITERATIONS: Record<Depth, number> = { standard: 300, deep: 1500 };
+
+/**
+ * A lighter search for previews: the three pacing options are compared on their overall shape, so
+ * they can be planned with fewer search rounds and traffic simulations than the itinerary a family
+ * keeps. Set only for the duration of `work` (planning is synchronous, one plan per worker).
+ */
+let effort: { iterations?: number; simulations?: number } = {};
+export function withSearchEffort<T>(next: { iterations?: number; simulations?: number }, work: () => T): T {
+  const previous = effort;
+  effort = next;
+  try {
+    return work();
+  } finally {
+    effort = previous;
+  }
+}
 const SIMULATIONS_PER_DAY: Record<Depth, number> = { standard: 1000, deep: 5000 };
 /** Plans assume roads 15% slower than typical, leaving slack for real traffic. */
 const PLANNING_DELAY = 1.15;
@@ -37,12 +53,12 @@ export function planTrip(city: City, request: TripRequest, depth: Depth): Plan {
   };
 
   const random = seededRandom(hashString(`${JSON.stringify(request)}:${depth}`));
-  const { best, stats } = searchTrip(problem, SEARCH_ITERATIONS[depth], random);
+  const { best, stats } = searchTrip(problem, effort.iterations ?? SEARCH_ITERATIONS[depth], random);
 
   const evaluations = finalEvaluations(problem, best);
   const visited = new Set(evaluations.flatMap((evaluation) => evaluation.visitedPlaceIds));
   const tripWeekdays = days.map((day) => day.weekday);
-  const samples = SIMULATIONS_PER_DAY[depth];
+  const samples = effort.simulations ?? SIMULATIONS_PER_DAY[depth];
 
   const planDays = evaluations.map((evaluation, index) => {
     const day = days[index]!;

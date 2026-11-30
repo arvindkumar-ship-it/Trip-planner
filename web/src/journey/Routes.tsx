@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { DraftTrip } from '../draft';
-import { ApiError, api, type CitySummary, type ItineraryOption, type Pace } from '../api';
+import { ApiError, api, waitForJob, type CitySummary, type ItineraryOption, type Pace } from '../api';
 import { PENDING_TRY_KEY } from '../pages/auth/AuthPages';
 import { Link, navigate, useDocumentTitle } from '../router';
 import { useSession } from '../session';
@@ -9,6 +9,7 @@ import { Basis, JourneyHeader, Ornament, PhotoCredits } from './Chrome';
 import { readDraft, rememberPendingPace } from './flow';
 import { daysFor } from './Start';
 import { useDayLimits } from './limits';
+import { useWake } from '../lib/wake';
 import { dateRange, duration, nameList, rupeesShort, useCities, usePhotos } from './lib';
 import { useRoads } from './roads';
 
@@ -208,13 +209,24 @@ export function Composing({ text = 'Composing three routes', onCancel }: { text?
     const timer = window.setInterval(() => setSeconds((value) => value + 1), 1000);
     return () => window.clearInterval(timer);
   }, []);
-  const stage = seconds < 4 ? 'Reading opening hours, crowds and the roads between' : seconds < 12 ? 'Planning each day hour by hour for every person' : seconds < 25 ? 'Comparing rests, splits and the order of stops' : 'The server is waking up after a quiet spell. This can take up to a minute the first time.';
+  const { state: server } = useWake();
+  // Only say the server is waking when it really is; otherwise say plainly that long trips take longer.
+  const stage =
+    server === 'waking'
+      ? 'Waking our server after a quiet spell first'
+      : seconds < 5
+        ? 'Reading opening hours, crowds and the roads between'
+        : seconds < 15
+          ? 'Planning each day hour by hour for every person'
+          : seconds < 35
+            ? 'Comparing rests, splits and the order of stops'
+            : 'Longer trips take a while on our small server. It is still working; keep this page open';
   return (
     <div className="c-composing" role="status" aria-live="polite">
       <Ornament width={60} />
       <p className="c-composing__title">{text}</p>
       <div className="c-composing__bar" aria-hidden="true">
-        <span style={{ width: `${Math.min(92, 8 + seconds * 6)}%` }} />
+        <span style={{ width: `${Math.min(95, 95 * (1 - Math.exp(-seconds / 30)))}%` }} />
       </div>
       <p className="c-aside">
         {stage}. {seconds > 2 ? `${seconds} s` : ''}
@@ -260,7 +272,7 @@ function composeOnce(draft: DraftTrip, signedIn: boolean): Promise<Composed> {
   if (!job) {
     job = (async (): Promise<Composed> => {
       if (!signedIn) {
-        const answer = await api.tryOptions(draft);
+        const answer = await waitForJob(() => api.tryOptionsStart(draft), api.tryOptionsJob);
         return { tripId: null, optionsId: null, options: answer.options };
       }
       // One trip per composed draft, even if the page is reloaded.
@@ -271,7 +283,8 @@ function composeOnce(draft: DraftTrip, signedIn: boolean): Promise<Composed> {
         sessionStorage.setItem(COMPOSE_TRIP_KEY, JSON.stringify({ fingerprint, tripId: id }));
       }
       try {
-        const answer = await api.itineraryOptions(id);
+        const tripId = id;
+        const answer = await waitForJob(() => api.itineraryOptionsStart(tripId), (jobId) => api.itineraryOptionsJob(tripId, jobId));
         return { tripId: id, optionsId: answer.optionsId, options: answer.options };
       } catch (failure) {
         if (failure instanceof ApiError && failure.status === 409) return { tripId: id, optionsId: null, options: [], existingTripId: id };
