@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { api, type CitySummary, type ItineraryAlternative, type ItineraryMapData, type MapDayData, type MapStop, type PlaceCard, type PlacePhoto, type ReplanChange, type TrafficEstimate, type Traveller } from '../api';
+import { api, type Budget, type CitySummary, type HotelAnswer, type ItineraryAlternative, type ItineraryMapData, type MapDayData, type MapStop, type PlaceCard, type PlacePhoto, type ReplanChange, type TrafficEstimate, type Traveller } from '../api';
 import type { DraftMember } from '../draft';
-import { MapView, type MapLine, type MapMarker } from '../components/MapView';
+import { legColour, MapView, type MapLine, type MapMarker } from '../components/MapView';
+import { MapFrame } from '../components/MapFrame';
 import { Basis, Framed, Ornament, PhotoCredits } from './Chrome';
-import { clockOf, dateRange, dayWord, duration, indiaNow, initialsOf, memberInk, minutesOf, nameList, placeIndex, roman, usePhotos, useWeather, weatherLine, weekdayDate } from './lib';
+import { clockOf, dateRange, dayWord, duration, indiaNow, initialsOf, memberInk, minutesOf, nameList, placeIndex, roman, rupees, usePhotos, useWeather, weatherLine, weekdayDate } from './lib';
 import { PlaceSheet } from './PlaceDetails';
 import { useRoads } from './roads';
 import { arrivesByTrain, STATIONS } from './stations';
@@ -18,6 +19,7 @@ export interface JourneyData {
   /** The full draft members, when the viewer owns the trip (for "suits Dadi" lines). */
   members: DraftMember[];
   origin: string | null;
+  budget?: Budget | null;
   /** The saved multi-city plan, for each stop's reasons. */
   plan?: unknown;
   notice: string;
@@ -84,6 +86,7 @@ export function Journey({
   const [dayIndex, setDayIndex] = useState(todayIndex >= 0 ? todayIndex : 0);
   const [mode, setMode] = useState<Mode>('plan');
   const [sheet, setSheet] = useState<string | null>(null);
+  const [focus, setFocus] = useState<string | null>(null);
   const places = useMemo(() => placeIndex(cities), [cities]);
   const day = days[dayIndex] ?? days[0]!;
   const city = cities.find((entry) => entry.id === day.cityId);
@@ -128,7 +131,7 @@ export function Journey({
         </nav>
       </header>
 
-      <div className={`c-journey__grid c-journey__grid--${mode}`}>
+      <div className={`c-journey__grid c-journey__grid--${mode}${day.date === today ? ' is-today' : ''}`}>
         <DayList days={days} current={dayIndex} onPick={setDayIndex} route={data.route} cities={cities} today={today} />
 
         {mode === 'plan' ? (
@@ -141,12 +144,18 @@ export function Journey({
               reasons={reasons}
               members={data.members}
               onOpen={setSheet}
+              onFocus={setFocus}
               change={canEdit && tripId ? <ChangeBox tripId={tripId} day={day} days={days} onChanged={onChanged} /> : null}
+              stay={
+                (dayIndex === 0 || days[dayIndex - 1]?.cityId !== day.cityId) && city ? (
+                  <HotelStay city={city} checkin={day.date} nights={data.route.find((base) => base.cityId === day.cityId)?.nights ?? 1} adults={Math.max(1, data.travellers.length)} budget={data.budget ?? 'comfortable'} />
+                ) : null
+              }
             />
-            <DayMap day={day} city={city} places={places} photos={photos} onOpen={setSheet} origin={data.origin} isFirst={dayIndex === 0} isLast={dayIndex === days.length - 1} />
+            <DayMap day={day} city={city} places={places} photos={photos} onOpen={setSheet} origin={data.origin} isFirst={dayIndex === 0} isLast={dayIndex === days.length - 1} focus={focus} onFocus={setFocus} />
           </>
         ) : mode === 'visit' ? (
-          <Visit day={day} city={city} photos={photos} members={data.map.members} onOpen={setSheet} />
+          <Visit day={day} city={city} photos={photos} members={data.map.members} popularity={(id) => places.get(id)?.popularity ?? 0} onOpen={setSheet} />
         ) : (
           <Live day={day} isToday={day.date === today} city={city} photos={photos} travellers={data.travellers} tripId={tripId} shareToken={shareToken} canStart={canEdit} onOpen={setSheet} />
         )}
@@ -211,7 +220,9 @@ function DayCard({
   reasons,
   members,
   onOpen,
+  onFocus,
   change,
+  stay,
 }: {
   day: MapDayData;
   city: CitySummary | undefined;
@@ -220,7 +231,9 @@ function DayCard({
   reasons: Map<string, string[]>;
   members: DraftMember[];
   onOpen: (placeId: string) => void;
+  onFocus: (stopId: string | null) => void;
   change: ReactNode;
+  stay: ReactNode;
 }) {
   const weather = useWeather(city?.defaultBase ?? null, [day.date], city?.id);
   const roadMinutes = day.segments.reduce((sum, segment) => sum + segment.minutes, 0);
@@ -261,15 +274,37 @@ function DayCard({
           </li>
         ) : null}
         {day.stops.map((stop, index) => (
-          <StopRow key={`${stop.id}-${index}`} stop={stop} place={places.get(stop.id)} photo={photos.get(stop.id)} reasons={reasons.get(`${day.date}:${stop.id}`) ?? []} showTravel={index > 0 || !drive} onOpen={onOpen} />
+          <StopRow key={`${stop.id}-${index}`} number={stop.rest ? undefined : day.stops.filter((entry) => !entry.rest).indexOf(stop) + 1} colour={legColour(index, day.stops.length)} stop={stop} place={places.get(stop.id)} photo={photos.get(stop.id)} reasons={reasons.get(`${day.date}:${stop.id}`) ?? []} showTravel={index > 0 || !drive} onOpen={onOpen} onFocus={onFocus} />
         ))}
       </ol>
+      {stay}
+      <p className="c-daycard__basis">Times and drives are planned estimates, with traffic as it usually is at that hour. Anything live is marked live.</p>
       {change}
     </section>
   );
 }
 
-function StopRow({ stop, place, photo, reasons, showTravel, onOpen }: { stop: MapStop; place: PlaceCard | undefined; photo: PlacePhoto | null | undefined; reasons: string[]; showTravel: boolean; onOpen: (id: string) => void }) {
+function StopRow({
+  stop,
+  number,
+  colour,
+  place,
+  photo,
+  reasons,
+  showTravel,
+  onOpen,
+  onFocus,
+}: {
+  stop: MapStop;
+  number?: number;
+  colour: string;
+  place: PlaceCard | undefined;
+  photo: PlacePhoto | null | undefined;
+  reasons: string[];
+  showTravel: boolean;
+  onOpen: (id: string) => void;
+  onFocus: (id: string | null) => void;
+}) {
   if (stop.rest) {
     return (
       <li className="c-stop c-stop--rest">
@@ -283,13 +318,21 @@ function StopRow({ stop, place, photo, reasons, showTravel, onOpen }: { stop: Ma
     );
   }
   return (
-    <li className="c-stop">
+    <li className="c-stop" onMouseEnter={() => onFocus(stop.id)} onMouseLeave={() => onFocus(null)}>
       {showTravel && stop.travelMinutes > 0 ? (
         <div className="c-stop__travel">
-          {duration(stop.travelMinutes)} by car <Basis kind="typical" />
+          <span className="c-stop__leg" style={{ background: colour }} aria-hidden="true" />
+          {duration(stop.travelMinutes)} by car
         </div>
       ) : null}
-      <span className="c-stop__time">{stop.start}</span>
+      <span className="c-stop__time">
+        {number ? (
+          <span className="c-stop__num" style={{ background: colour }}>
+            {number}
+          </span>
+        ) : null}
+        {stop.start}
+      </span>
       <button type="button" className="c-stop__photo" onClick={() => onOpen(stop.id)} aria-label={`About ${stop.name}`}>
         <Framed photo={photo} alt={stop.name} />
       </button>
@@ -312,7 +355,44 @@ function StopRow({ stop, place, photo, reasons, showTravel, onOpen }: { stop: Ma
   );
 }
 
-/** The day on the map: real roads in ink, photo pins in order, the hotel and the pickup. */
+/** One leg of the day as the family drives it: where it goes, in which colour, and whether it is the way back. */
+export interface DayLeg {
+  index: number;
+  to: string;
+  /** The stop this leg arrives at; absent for the drive back to the hotel. */
+  stopId?: string;
+  number?: number;
+  minutes: number;
+  colour: string;
+  style: 'route' | 'drive' | 'return';
+}
+
+export function legsOfDay(day: MapDayData): DayLeg[] {
+  const visits = day.stops.filter((stop) => !stop.rest);
+  const legs: DayLeg[] = [];
+  let segment = 0;
+  if (day.segments[0]?.kind === 'drive') {
+    legs.push({ index: 0, to: day.cityName, minutes: day.segments[0].minutes, colour: '#17223B', style: 'drive' });
+    segment = 1;
+  }
+  const outbound = day.stops.length;
+  day.stops.forEach((stop, at) => {
+    if (!day.segments[segment]) return;
+    const number = stop.rest ? undefined : visits.indexOf(stop) + 1;
+    legs.push({ index: segment, to: stop.rest ? 'Hotel, to rest' : stop.name, stopId: stop.rest ? undefined : stop.id, number, minutes: day.segments[segment]!.minutes, colour: legColour(at, Math.max(1, outbound)), style: 'route' });
+    segment++;
+  });
+  if (day.segments[segment]) legs.push({ index: segment, to: 'Back to the hotel', minutes: day.segments[segment]!.minutes, colour: '#7D8496', style: 'return' });
+  return legs;
+}
+
+/** The middle of a road line, for its "15 min" label. */
+function midpoint(coordinates: Array<[number, number]>): { lat: number; lng: number } {
+  const point = coordinates[Math.floor(coordinates.length / 2)] ?? coordinates[0] ?? [0, 0];
+  return { lng: point[0], lat: point[1] };
+}
+
+/** The day on the map: a guided path with arrows and numbered stops, the hotel and the pickup. */
 export function DayMap({
   day,
   city,
@@ -322,6 +402,8 @@ export function DayMap({
   origin,
   isFirst,
   isLast,
+  focus,
+  onFocus,
 }: {
   day: MapDayData;
   city: CitySummary | undefined;
@@ -331,14 +413,25 @@ export function DayMap({
   origin: string | null;
   isFirst: boolean;
   isLast: boolean;
+  /** A stop in focus: its leg is drawn strong and the others fade. */
+  focus: string | null;
+  onFocus: (stopId: string | null) => void;
 }) {
   const roads = useRoads(day.segments.map((segment) => [segment.from, segment.to]));
+  const legs = useMemo(() => legsOfDay(day), [day]);
   const km = roads.reduce((sum, road) => sum + road.km, 0);
   const allRoad = roads.length > 0 && roads.every((road) => road.basis === 'road');
   const station = isFirst && city && STATIONS[city.id] && arrivesByTrain(origin, city.name) ? STATIONS[city.id] : null;
   const traffic = useTypicalTraffic(day, city?.id);
+  const focusLeg = focus ? legs.find((leg) => leg.stopId === focus) : undefined;
 
-  const lines: MapLine[] = roads.map((road, index) => ({ id: `seg-${index}`, coordinates: road.coordinates, style: day.segments[index]?.kind === 'drive' ? 'drive' : 'route' }));
+  const lines: MapLine[] = legs.map((leg) => ({
+    id: `seg-${leg.index}`,
+    coordinates: roads[leg.index]?.coordinates ?? [],
+    style: leg.style,
+    color: leg.style === 'return' ? undefined : leg.colour,
+    faded: Boolean(focusLeg && focusLeg.index !== leg.index),
+  }));
   const visits = day.stops.filter((stop) => !stop.rest);
   const markers: MapMarker[] = [
     ...visits.map((stop, index) => ({
@@ -350,41 +443,88 @@ export function DayMap({
       photoUrl: photos.get(stop.id)?.url ?? null,
       label: String(index + 1),
       badge: String(index + 1),
-      size: places.get(stop.id) && places.get(stop.id)!.popularity >= 0.8 ? 46 : 38,
+      size: (places.get(stop.id)?.popularity ?? 0) >= 0.8 ? 46 : 38,
+      active: focus === stop.id,
       onClick: () => onOpen(stop.id),
     })),
-    ...(city ? [{ id: 'stay', kind: 'stay' as const, lat: city.defaultBase.lat, lng: city.defaultBase.lng, title: `Hotel: ${city.defaultBase.name}`, size: 14 }] : []),
-    ...(city ? [{ id: 'stay-label', kind: 'label' as const, lat: city.defaultBase.lat, lng: city.defaultBase.lng, title: isLast ? 'Hotel, and the drop home' : 'Hotel', label: isLast ? 'Hotel, then home' : 'Hotel' }] : []),
+    // "15 min" on each leg, in the leg's colour, so the order and the time read at a glance.
+    ...legs
+      .filter((leg) => leg.style !== 'drive' && (roads[leg.index]?.coordinates.length ?? 0) >= 2 && leg.minutes >= 4)
+      .map((leg) => ({ id: `leg-${leg.index}`, kind: 'leg' as const, ...midpoint(roads[leg.index]!.coordinates), title: `${duration(leg.minutes)} to ${leg.to}`, label: `${leg.number ? `${leg.number}  ` : ''}${duration(leg.minutes)}`, color: leg.colour })),
+    ...(city
+      ? [
+          { id: 'stay', kind: 'stay' as const, lat: city.defaultBase.lat, lng: city.defaultBase.lng, title: `Hotel: ${city.defaultBase.name}`, size: 14 },
+          { id: 'stay-label', kind: 'label' as const, lat: city.defaultBase.lat, lng: city.defaultBase.lng, title: 'Hotel', label: isLast ? 'Hotel, start and the drop home' : 'Hotel, start and end' },
+        ]
+      : []),
     ...(station ? [{ id: 'pickup', kind: 'pickup' as const, lat: station.lat, lng: station.lng, title: `Pickup at ${station.name}`, size: 14 }, { id: 'pickup-label', kind: 'label' as const, lat: station.lat, lng: station.lng, title: station.name, label: `Pickup, ${station.name}` }] : []),
   ];
-  const frame = [...day.segments.flatMap((segment) => (segment.kind === 'drive' ? [segment.to] : [segment.from, segment.to])), ...(station ? [station] : [])];
-  const from = city?.defaultBase.name.split(',')[0] ?? day.cityName;
-  const to = visits[visits.length - 1]?.name;
+  const all = [...day.segments.flatMap((segment) => (segment.kind === 'drive' ? [segment.to] : [segment.from, segment.to])), ...(station ? [station] : [])];
+  const focusRoad = focusLeg ? roads[focusLeg.index]?.coordinates.map(([lng, lat]) => ({ lng, lat })) : undefined;
+  const frame = focusRoad && focusRoad.length > 1 ? focusRoad : all.length > 0 ? all : city ? [city.defaultBase] : [];
 
   return (
-    <section className="c-mapframe" aria-label={`Map of day ${day.dayNumber}`}>
-      <MapView lines={lines} markers={markers} frame={frame.length > 0 ? frame : city ? [city.defaultBase] : []} label={`Day ${day.dayNumber} route`} padding={{ top: 90, right: 60, bottom: 100, left: 60 }} />
-      <div className="c-mapframe__label">
-        <div className="c-mapframe__title">
-          {dayWord(day.dayNumber)}
-          {km > 0 ? `, ${Math.round(km)} km` : ''}
-        </div>
-        <div className="c-mapframe__sub">
-          {to ? `${from} to ${to}` : from} {allRoad ? null : <Basis kind="straight" />}
-        </div>
-      </div>
-      {traffic ? (
-        <div className="c-mapframe__note">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-            <circle cx="12" cy="12" r="9" />
-            <path d="M12 7v5l3 2" />
-          </svg>
-          <div>
-            {traffic.text} <Basis kind={traffic.basis} />
+    <MapFrame label={`Map of day ${day.dayNumber}`}>
+      {(fullscreen) => (
+        <>
+          <MapView lines={lines} markers={markers} frame={frame} label={`Day ${day.dayNumber} route`} padding={fullscreen ? { top: 120, right: 80, bottom: 80, left: 360 } : { top: 110, right: 50, bottom: 110, left: 50 }} />
+          <div className="c-mapframe__label">
+            <div className="c-mapframe__title">
+              {dayWord(day.dayNumber)}
+              {km > 0 ? `, ${Math.round(km)} km` : ''}
+            </div>
+            <div className="c-mapframe__sub">{allRoad ? 'Real roads, in the order you drive them' : <>Drawn straight until the roads load <Basis kind="straight" /></>}</div>
           </div>
-        </div>
+          <RouteLegend legs={legs} focus={focus} onFocus={onFocus} startName={city?.defaultBase.name.split(',')[0] ?? 'Hotel'} expanded={fullscreen} />
+          {traffic && !fullscreen ? (
+            <div className="c-mapframe__note">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 7v5l3 2" />
+              </svg>
+              <div>
+                {traffic.text} {traffic.basis === 'live' ? <Basis kind="live" /> : null}
+              </div>
+            </div>
+          ) : null}
+        </>
+      )}
+    </MapFrame>
+  );
+}
+
+/** The path of the day in words, coloured like the map: start, each stop in order, the way back. */
+function RouteLegend({ legs, focus, onFocus, startName, expanded }: { legs: DayLeg[]; focus: string | null; onFocus: (stopId: string | null) => void; startName: string; expanded: boolean }) {
+  // Open by default where there is room for it; on a phone it waits to be asked.
+  const [open, setOpen] = useState(expanded || (typeof window !== 'undefined' && window.innerWidth > 1100));
+  useEffect(() => {
+    if (expanded) setOpen(true);
+  }, [expanded]);
+  if (legs.length === 0) return null;
+  return (
+    <div className={`c-legend${open ? ' is-open' : ''}`}>
+      <button type="button" className="c-legend__toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? 'Hide the order' : 'The order of the day'}
+      </button>
+      {open ? (
+        <ol className="c-legend__list">
+          <li className="c-legend__start">
+            <span className="c-legend__mark c-legend__mark--hotel" aria-hidden="true" />
+            Start at the hotel, {startName}
+          </li>
+          {legs.map((leg) => (
+            <li key={leg.index} className={focus && leg.stopId === focus ? 'is-focus' : ''}>
+              <button type="button" onMouseEnter={() => leg.stopId && onFocus(leg.stopId)} onMouseLeave={() => onFocus(null)} onFocus={() => leg.stopId && onFocus(leg.stopId)} onBlur={() => onFocus(null)} onClick={() => leg.stopId && onFocus(focus === leg.stopId ? null : leg.stopId)}>
+                <span className="c-legend__line" style={{ background: leg.colour }} aria-hidden="true" />
+                {leg.number ? <span className="c-legend__num" style={{ background: leg.colour }}>{leg.number}</span> : <span className={`c-legend__mark c-legend__mark--${leg.style === 'return' ? 'hotel' : 'drive'}`} aria-hidden="true" />}
+                <span className="c-legend__to">{leg.to}</span>
+                <span className="c-legend__min">{duration(leg.minutes)}</span>
+              </button>
+            </li>
+          ))}
+        </ol>
       ) : null}
-    </section>
+    </div>
   );
 }
 
@@ -582,5 +722,54 @@ export function Faces({ names }: { names: string[] }) {
         </span>
       ))}
     </span>
+  );
+}
+
+/** Where the family sleeps in a city: live prices when the server has a hotel source, the planner's own range otherwise. */
+function HotelStay({ city, checkin, nights, adults, budget }: { city: CitySummary; checkin: string; nights: number; adults: number; budget: Budget }) {
+  const [answer, setAnswer] = useState<HotelAnswer | null>(null);
+  const checkout = new Date(Date.parse(`${checkin}T00:00:00Z`) + Math.max(1, nights) * 86_400_000).toISOString().slice(0, 10);
+  useEffect(() => {
+    let live = true;
+    api.hotels(city.id, checkin, checkout, adults, budget).then(
+      (result) => live && setAnswer(result),
+      () => live && setAnswer(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [city.id, checkin, checkout, adults, budget]);
+  if (!answer) return null;
+  return (
+    <section className="c-stay" aria-label={`Where you stay in ${city.name}`}>
+      <p className="c-aside c-stay__title">
+        Where you stay, {nights === 1 ? 'one night' : `${nights} nights`} near {city.defaultBase.name.split(',')[0]}
+      </p>
+      {answer.offers.length > 0 ? (
+        <ul className="c-stay__list">
+          {answer.offers.slice(0, 3).map((offer) => (
+            <li key={offer.id}>
+              <span className="c-stay__name">
+                {offer.name}
+                {offer.stars ? <span className="c-stay__stars"> {offer.stars} star</span> : null}
+              </span>
+              <span>{offer.perNightInr ? `${rupees(offer.perNightInr)} a night` : ''}</span>
+              <span className="c-stay__soft">{offer.refundable ? 'Free cancellation' : offer.refundable === false ? 'Non-refundable' : ''}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <p className="c-stay__note">
+        {answer.basis === 'live' ? (
+          <>
+            {answer.note} <Basis kind="live" />
+          </>
+        ) : (
+          <>
+            About {rupees(answer.nightlyInr[0])} to {rupees(answer.nightlyInr[1])} a room a night for a {budget} stay, {answer.rooms} {answer.rooms === 1 ? 'room' : 'rooms'}. An estimate; live prices appear when a hotel source is connected.
+          </>
+        )}
+      </p>
+    </section>
   );
 }

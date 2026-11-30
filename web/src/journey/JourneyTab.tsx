@@ -4,7 +4,6 @@ import type { DraftTrip } from '../draft';
 import { Link, navigate, useDocumentTitle, useLocation } from '../router';
 import { Journey } from './Journey';
 import { JourneyHeader, Ornament } from './Chrome';
-import { PENDING_PACE_KEY } from './flow';
 import { useCities } from './lib';
 import { Composing, RouteChoice } from './Routes';
 
@@ -12,7 +11,22 @@ import { Composing, RouteChoice } from './Routes';
  * A saved trip's journey: the three routes until one is chosen, then the plan, the 3D visit and
  * the live day. A pace chosen before signing up (?compose=balanced) is applied straight away.
  */
-export function JourneyTab({ tripId, draft, canEdit, nav }: { tripId: string; draft: DraftTrip; canEdit: boolean; nav?: ReactNode }) {
+export function JourneyTab({
+  tripId,
+  draft,
+  canEdit,
+  onOpenTab,
+  shareCount,
+  hasSinglePlan,
+}: {
+  tripId: string;
+  draft: DraftTrip;
+  canEdit: boolean;
+  /** Opens one of the trip's other sections: 'route' (edit days and versions), 'share', 'feedback', 'plan'. */
+  onOpenTab: (tab: string) => void;
+  shareCount: number;
+  hasSinglePlan: boolean;
+}) {
   const { search } = useLocation();
   const { cities, error: citiesError } = useCities();
   const [detail, setDetail] = useState<ItineraryDetail | null>(null);
@@ -46,7 +60,6 @@ export function JourneyTab({ tripId, draft, canEdit, nav }: { tripId: string; dr
     setChoosing(pace);
     try {
       await api.startItinerary(tripId, optionsId, pace);
-      localStorage.removeItem(PENDING_PACE_KEY);
       navigate(`/app/trips/${tripId}`, { replace: true });
       setOptions(null);
       setVersion((value) => value + 1);
@@ -65,7 +78,8 @@ export function JourneyTab({ tripId, draft, canEdit, nav }: { tripId: string; dr
       (answer) => {
         if (!live) return;
         setOptions(answer);
-        const pending = (search.get('compose') ?? localStorage.getItem(PENDING_PACE_KEY)) as Pace | null;
+        // Only a pace carried in this page's address (straight after signup) is applied; nothing stored is.
+        const pending = search.get('compose') as Pace | null;
         if (pending && answer.options.some((option) => option.pace === pending)) void choose(answer.optionsId, pending);
       },
       (failure: Error) => live && setError(failure.message),
@@ -112,6 +126,7 @@ export function JourneyTab({ tripId, draft, canEdit, nav }: { tripId: string; dr
         travellers: detail!.travellers ?? draft.members.map((member) => ({ key: member.key, name: member.name, ageBand: member.ageBand })),
         members: draft.members,
         origin: detail!.origin ?? draft.origin ?? null,
+        budget: detail!.budget ?? draft.budget ?? 'comfortable',
         plan: current.plan,
         notice: detail!.notice,
       }}
@@ -119,8 +134,55 @@ export function JourneyTab({ tripId, draft, canEdit, nav }: { tripId: string; dr
       tripId={tripId}
       canEdit={canEdit}
       onChanged={() => setVersion((value) => value + 1)}
-      nav={nav}
+      nav={<TripMenu versions={detail!.versions.length} shareCount={shareCount} hasSinglePlan={hasSinglePlan} onOpenTab={onOpenTab} />}
     />
+  );
+}
+
+/** Share first (it is what a family does most), everything rarer in one "More" menu. */
+function TripMenu({ versions, shareCount, hasSinglePlan, onOpenTab }: { versions: number; shareCount: number; hasSinglePlan: boolean; onOpenTab: (tab: string) => void }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: MouseEvent) => !(event.target as HTMLElement).closest('.c-menu') && setOpen(false);
+    const escape = (event: KeyboardEvent) => event.key === 'Escape' && setOpen(false);
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [open]);
+  const item = (tab: string, label: string) => (
+    <button
+      type="button"
+      role="menuitem"
+      onClick={() => {
+        setOpen(false);
+        onOpenTab(tab);
+      }}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <span className="c-tripmenu">
+      <span className="c-menu">
+        <button type="button" className="c-menu__button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+          More
+        </button>
+        {open ? (
+          <span className="c-menu__list" role="menu">
+            {item('route', `Reorder days and earlier versions (${versions})`)}
+            {item('feedback', 'After the trip: rate the places')}
+            {hasSinglePlan ? item('plan', 'The older single-city plan') : null}
+          </span>
+        ) : null}
+      </span>
+      <button type="button" className="c-button c-button--small" onClick={() => onOpenTab('share')}>
+        Share{shareCount ? ` (${shareCount})` : ''}
+      </button>
+    </span>
   );
 }
 

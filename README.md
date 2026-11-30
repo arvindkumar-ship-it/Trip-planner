@@ -113,6 +113,8 @@ for hotel prices and BestTime for crowds. Without a key each falls back to Raahg
 and the label on the figure says so. Answers are cached in the `geo_cache` table. Live positions are
 kept in memory only and forgotten when sharing stops or at midnight (India time).
 
+Hosting on Render's free plan: see [docs/keep-awake.md](docs/keep-awake.md) for keeping the API awake and the waiting screen.
+
 ## Project layout
 
 ```

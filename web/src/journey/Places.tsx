@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CitySummary, PlaceCard } from '../api';
 import type { DraftTrip } from '../draft';
-import { navigate, useDocumentTitle } from '../router';
+import { Link, navigate, useDocumentTitle } from '../router';
 import { Framed, JourneyHeader, PhotoCredits, Star } from './Chrome';
 import { readDraft, writeDraft } from './flow';
 import { isLandmark, memberInk, nameList, useCities, usePhotos } from './lib';
@@ -89,9 +89,15 @@ export function Places() {
     <div className="c-page c-places">
       <JourneyHeader />
       <section className="c-places__intro">
-        <p className="c-aside">Step two of three</p>
+        <p className="c-steps">
+          <Link to="/">Your trip</Link>
+          <span aria-hidden="true">/</span>
+          <span aria-current="step">Places</span>
+          <span aria-hidden="true">/</span>
+          <span>Routes</span>
+        </p>
         <h1>Choose what you must see</h1>
-        <p className="c-aside">The places people come for are first. Hover over one for the details; anything you leave out, the plan fills by what your family likes.</p>
+        <p className="c-aside">The places people come for are first. Add the ones you cannot miss; the plan fills the rest by what your family likes.</p>
       </section>
 
       {error ? <p className="c-error">{error.message}</p> : null}
@@ -125,6 +131,18 @@ export function Places() {
             </div>
           </div>
 
+          <p className={`c-adding${chooser === 'everyone' ? '' : ' is-person'}`} role="status">
+            {chooser === 'everyone' ? (
+              'Adding for everyone.'
+            ) : (
+              <>
+                Adding for <strong>{chooserName}</strong> only. The others do something else nearby at that time.{' '}
+                <button type="button" className="c-link" onClick={() => setChooser('everyone')}>
+                  Back to everyone
+                </button>
+              </>
+            )}
+          </p>
           <ul className="c-cards">
             {places.map((place) => {
               const by = pickedBy(place.id);
@@ -139,7 +157,7 @@ export function Places() {
                   onFocus={(event) => showHover(place.id, event.currentTarget)}
                   onBlur={hideHover}
                 >
-                  <button type="button" className="c-card__pick" aria-pressed={mine} onClick={() => toggle(place.id)} aria-label={`${mine ? 'Remove' : 'Add'} ${place.name} for ${chooserName}`}>
+                  <button type="button" className="c-card__open" onClick={() => setSheet(place.id)} aria-label={`About ${place.name}`}>
                     <Framed photo={photos.get(place.id)} alt={place.name} ratio="4 / 3" />
                     <span className="c-card__name">{place.name}</span>
                     <span className="c-card__meta">
@@ -150,11 +168,12 @@ export function Places() {
                       ) : null}
                       <span>{place.area}</span>
                     </span>
-                    {who.length ? <span className="c-card__who">Chosen for {nameList(who)}</span> : null}
                   </button>
-                  <button type="button" className="c-card__more" onClick={() => setSheet(place.id)}>
-                    Details
+                  <button type="button" className={`c-card__add${mine ? ' is-added' : ''}`} aria-pressed={mine} onClick={() => toggle(place.id)} aria-label={`${mine ? 'Remove' : 'Add'} ${place.name} for ${chooserName}`}>
+                    <span aria-hidden="true">{mine ? '✓' : '+'}</span>
+                    {mine ? 'Added' : 'Add'}
                   </button>
+                  {who.length ? <span className="c-card__who">Chosen for {nameList(who)}</span> : null}
                   {hovered?.id === place.id ? (
                     <HoverCard place={place} city={city} draft={draft} side={hovered.side} onEnter={() => hoverTimer.current && window.clearTimeout(hoverTimer.current)} onLeave={hideHover} />
                   ) : null}

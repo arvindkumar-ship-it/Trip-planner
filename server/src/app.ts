@@ -13,6 +13,9 @@ import type { App } from './router';
 import { recoverInterruptedRuns } from './services/billing';
 import { Telemetry } from './telemetry';
 
+/** Where the health check answers: under /api (through the web app's proxy) and at the root (for pingers). */
+const HEALTH_PATHS = new Set(['/api/health', '/health', '/healthz']);
+
 const WEB_ROOT = fileURLToPath(new URL('../../web/dist/', import.meta.url));
 
 export function createApp(dbPath = config.dbPath, workers = Math.max(1, Math.min(4, availableParallelism() - 1))) {
@@ -23,6 +26,15 @@ export function createApp(dbPath = config.dbPath, workers = Math.max(1, Math.min
   const router = buildRouter();
 
   const server = createServer(async (request, response) => {
+    // The health check answers first and alone: no database, no logging, no routing. Uptime pingers
+    // hit it every few minutes to keep a free Render instance awake, and the web app asks it to know
+    // when a sleeping server has woken. HEAD is answered too, as many monitors send HEAD.
+    if ((request.method === 'GET' || request.method === 'HEAD') && HEALTH_PATHS.has((request.url ?? '').split('?')[0]!)) {
+      const body = JSON.stringify({ status: 'ok', ok: true });
+      response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': Buffer.byteLength(body) });
+      response.end(request.method === 'HEAD' ? undefined : body);
+      return;
+    }
     const startedAt = performance.now();
     response.on('finish', () => app.telemetry.recordResponse(request, response, startedAt));
     try {

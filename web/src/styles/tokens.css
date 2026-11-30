@@ -17,7 +17,7 @@
   --peori: #A88A55;
   --gold: #A88A55;           /* brass: hairlines and small ornaments */
   --gold-light: #CDBB92;
-  --gold-deep: #8A6E3C;
+  --gold-deep: #76592B;
   --lapis: #2F4A6E;          /* lake blue, for links and information */
   --indigo: #17223B;
   --malachite: #4d6b57;
@@ -32,7 +32,7 @@
   --surface-muted: #ECEBE4;
   --text-primary: #17223B;
   --text-secondary: #5E6577;
-  --text-muted: #6C7180;
+  --text-muted: #5A5F6E;
   --border-subtle: #E3E0D6;
   --border-strong: #E4D9BF;
 
@@ -41,7 +41,7 @@
   --accent-hover: #0E1628;
   --accent-soft: #EEF0F4;
   --accent-ink: #17223B;
-  --focus-ring: #8A6E3C;
+  --focus-ring: #76592B;
 
   /* Quiet washes behind dark text */
   --blush: #f6ecee;
@@ -130,14 +130,14 @@
   --c-paper: #FFFFFF;
   --c-ink: #17223B;
   --c-brass: #A88A55;
-  --c-brass-deep: #8A6E3C;
+  --c-brass-deep: #76592B;
   --c-frame: #CDBB92;
   --c-rule: #E4D9BF;
   --c-line: #E3E0D6;
   --c-dot: #DAD3C2;
-  --c-muted: #6C7180;
+  --c-muted: #5A5F6E;
   --c-quiet: #5E6577;
-  --c-faint: #8A8F9C;
+  --c-faint: #626877;
   --c-green: #3E6B53;
   --c-route: #17223B;
 }

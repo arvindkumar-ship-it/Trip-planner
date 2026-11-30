@@ -168,3 +168,29 @@ describe('live trip day', () => {
     assert.deepEqual((await phone.call('GET', `/api/share/${token}/live`)).body.positions, [], 'positions are forgotten when sharing stops');
   });
 });
+
+describe('the budget the family chose', () => {
+  it('moves the estimate, and every option says its hours and rests', async () => {
+    const client = new Client();
+    const short = { ...draft, days: 2, mustSee: [], members: draft.members.map((member) => ({ ...member, mustSee: [] })) };
+    const simple = await client.call('POST', '/api/try/options', { draft: { ...short, budget: 'simple' } });
+    const luxury = await client.call('POST', '/api/try/options', { draft: { ...short, budget: 'luxury' } });
+    assert.equal(simple.status, 200, JSON.stringify(simple.body));
+    assert.ok(luxury.body.options[0].budget.highInr > simple.body.options[0].budget.highInr);
+    assert.equal(luxury.body.options[0].budget.level, 'luxury');
+    for (const option of simple.body.options) assert.match(option.hours.start, /^\d\d:\d\d$/);
+  });
+});
+
+describe('the health check', () => {
+  it('answers GET and HEAD at once, at /health and /api/health, and is never cached', async () => {
+    for (const path of ['/health', '/api/health', '/healthz']) {
+      const get = await fetch(base + path);
+      assert.equal(get.status, 200);
+      assert.equal(get.headers.get('cache-control'), 'no-store');
+      assert.deepEqual(await get.json(), { status: 'ok', ok: true });
+      const head = await fetch(base + path, { method: 'HEAD' });
+      assert.equal(head.status, 200, `HEAD ${path}`);
+    }
+  });
+});

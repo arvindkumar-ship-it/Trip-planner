@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { ApiError, api, type CitySummary, type SavedTraveller, type TripCard, type TripDetail } from '../../api';
 import { initialDraft, newMember, type DraftTrip } from '../../draft';
 import { Link, navigate, useDocumentTitle, useLocation } from '../../router';
@@ -8,7 +8,7 @@ import { Button, Field, MemberChip, Notice, Segmented } from '../../components/u
 import { CATEGORY_LABELS, formatDate } from '../../labels';
 import { Planner } from '../Planner';
 import { ItineraryTab } from './ItineraryTab';
-import { JourneyTab } from '../../journey/JourneyTab';
+const JourneyTab = lazy(() => import('../../journey/JourneyTab').then((module) => ({ default: module.JourneyTab })));
 import { PlanView } from '../PlanView';
 import { TripTile } from './Dashboard';
 
@@ -206,11 +206,12 @@ export function TripPage({ id }: { id: string }) {
   const viewingOld = data.version !== null && latest && data.version !== latest.version;
   const planDraft = data.planDraft ?? data.draft;
 
+  // The older single-city plan and its history only appear for trips that have one.
   const sections: Array<[Tab, string]> = [
     ['journey', 'Journey'],
-    ['route', 'Edit days'],
-    ['plan', 'Single-city plan'],
-    ['history', `History (${data.versions.length})`],
+    ['route', 'Reorder days and versions'],
+    ...(data.plan ? ([['plan', 'Single-city plan']] as Array<[Tab, string]>) : []),
+    ...(data.versions.length ? ([['history', `Single-city history (${data.versions.length})`]] as Array<[Tab, string]>) : []),
     ['share', `Share${data.shareLinks.length ? ` (${data.shareLinks.length})` : ''}`],
     ['feedback', 'After the trip'],
   ];
@@ -218,20 +219,9 @@ export function TripPage({ id }: { id: string }) {
   if (tab === 'journey') {
     return (
       <div className="page page--journey">
-        <JourneyTab
-          tripId={id}
-          draft={data.draft}
-          canEdit={canEdit}
-          nav={
-            <span className="c-modes__more">
-              {sections.slice(1).map(([key, label]) => (
-                <button key={key} type="button" onClick={() => setTab(key)}>
-                  {label}
-                </button>
-              ))}
-            </span>
-          }
-        />
+        <Suspense fallback={<Loading label="Opening the journey…" />}>
+        <JourneyTab tripId={id} draft={data.draft} canEdit={canEdit} onOpenTab={(key) => setTab(key as Tab)} shareCount={data.shareLinks.length} hasSinglePlan={Boolean(data.plan)} />
+        </Suspense>
       </div>
     );
   }
@@ -258,12 +248,17 @@ export function TripPage({ id }: { id: string }) {
         {canEdit ? (
           <div className="button-row">
             <Button onClick={() => setEditing(true)}>Edit details</Button>
-            <Button variant="primary" loading={planning === 'standard'} disabled={planning !== null} onClick={() => void replan('standard')}>
-              {data.trip.latestVersion ? 'Plan again' : 'Plan now'}
-            </Button>
-            <Button loading={planning === 'deep'} disabled={planning !== null} onClick={() => void replan('deep')}>
-              Deep plan
-            </Button>
+            {/* Single-city planning belongs to the single-city plan; the journey replans from its own page. */}
+            {tab === 'plan' ? (
+              <>
+                <Button variant="primary" loading={planning === 'standard'} disabled={planning !== null} onClick={() => void replan('standard')}>
+                  {data.trip.latestVersion ? 'Plan again' : 'Plan now'}
+                </Button>
+                <Button loading={planning === 'deep'} disabled={planning !== null} onClick={() => void replan('deep')}>
+                  Deep plan
+                </Button>
+              </>
+            ) : null}
           </div>
         ) : null}
       </header>

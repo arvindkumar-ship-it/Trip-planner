@@ -6,8 +6,9 @@ import { Link, navigate, useDocumentTitle } from '../router';
 import { useSession } from '../session';
 import { MapView, type MapLine, type MapMarker } from '../components/MapView';
 import { Basis, JourneyHeader, Ornament, PhotoCredits } from './Chrome';
-import { PENDING_PACE_KEY, readDraft } from './flow';
+import { readDraft, rememberPendingPace } from './flow';
 import { daysFor } from './Start';
+import { useDayLimits } from './limits';
 import { dateRange, duration, nameList, rupeesShort, useCities, usePhotos } from './lib';
 import { useRoads } from './roads';
 
@@ -15,11 +16,38 @@ const FATIGUE_TEXT: Record<string, string> = { low: 'Gentle', medium: 'Steady', 
 const NIGHTS = ['no nights', 'one night', 'two nights', 'three nights', 'four nights', 'five nights'];
 
 /** The three ways to do the trip, side by side, each on its own real map. */
-export function RouteChoice({ options, cities, choosing, onChoose }: { options: ItineraryOption[]; cities: CitySummary[]; choosing: Pace | null; onChoose: (pace: Pace) => void }) {
+export function RouteChoice({
+  options,
+  cities,
+  choosing,
+  onChoose,
+  chooseLabel = (label) => `Choose ${label}`,
+  saveNote,
+}: {
+  options: ItineraryOption[];
+  cities: CitySummary[];
+  choosing: Pace | null;
+  onChoose: (pace: Pace) => void;
+  /** What the button says: "Choose Balanced", or "Save Balanced" for a visitor who has to sign up. */
+  chooseLabel?: (label: string) => string;
+  /** A line under every button, said before the click (an account or a plan is needed). */
+  saveNote?: string | null;
+}) {
   const topStops = useMemo(() => {
     // One photo per city on each map: the most famous place that option visits there.
     const places = new Map(cities.flatMap((city) => city.places.map((place) => [place.id, place])));
     return options.map((option) => {
+      // One city: show the places this option visits, so the three maps differ the way the options do.
+      if (option.route.length === 1) {
+        const seen = new Map<string, { id: string; popularity: number; lat: number; lng: number; name: string }>();
+        for (const day of option.map.days) {
+          for (const stop of day.stops) {
+            const place = places.get(stop.id);
+            if (place && !seen.has(place.id) && place.category !== 'food') seen.set(place.id, { id: place.id, popularity: place.popularity, lat: place.lat, lng: place.lng, name: place.name });
+          }
+        }
+        return [...seen.values()].slice(0, 12);
+      }
       const best = new Map<string, { id: string; popularity: number; lat: number; lng: number; name: string }>();
       for (const day of option.map.days) {
         for (const stop of day.stops) {
@@ -38,7 +66,19 @@ export function RouteChoice({ options, cities, choosing, onChoose }: { options: 
     <>
       <div className="c-routes">
         {options.map((option, index) => (
-          <RouteCard key={option.pace} option={option} cities={cities} stops={topStops[index] ?? []} photos={photos} choosing={choosing} onChoose={onChoose} featured={option.pace === 'balanced'} />
+          <RouteCard
+            key={option.pace}
+            option={option}
+            cities={cities}
+            stops={topStops[index] ?? []}
+            photos={photos}
+            choosing={choosing}
+            onChoose={onChoose}
+            featured={option.pace === 'balanced'}
+            chooseLabel={chooseLabel(option.label)}
+            saveNote={saveNote ?? null}
+            fewest={Math.min(...options.map((entry) => entry.visits ?? 0))}
+          />
         ))}
       </div>
       <footer className="c-footnote">
@@ -57,7 +97,13 @@ function RouteCard({
   choosing,
   onChoose,
   featured,
+  chooseLabel,
+  saveNote,
+  fewest,
 }: {
+  chooseLabel: string;
+  saveNote: string | null;
+  fewest: number;
   option: ItineraryOption;
   cities: CitySummary[];
   stops: Array<{ id: string; lat: number; lng: number; name: string }>;
@@ -72,7 +118,7 @@ function RouteCard({
   const lines: MapLine[] = roads.map((road, index) => ({ id: `leg-${index}`, coordinates: road.coordinates, style: 'route' }));
   const markers: MapMarker[] = [
     ...bases.map((city, index) => ({ id: `stay-${city.id}`, kind: 'label' as const, lat: city.defaultBase.lat, lng: city.defaultBase.lng, title: city.name, label: `${['I', 'II', 'III', 'IV', 'V', 'VI'][index]}  ${city.name}` })),
-    ...stops.map((stop) => ({ id: `photo-${stop.id}`, kind: 'photo' as const, lat: stop.lat, lng: stop.lng, title: stop.name, photoUrl: photos.get(stop.id)?.url ?? null, size: 34 })),
+    ...stops.map((stop, index) => ({ id: `photo-${stop.id}`, kind: 'photo' as const, lat: stop.lat, lng: stop.lng, title: stop.name, photoUrl: photos.get(stop.id)?.url ?? null, size: 34, label: String(index + 1), badge: bases.length === 1 ? String(index + 1) : undefined })),
   ];
   const frame = bases.length > 1 ? bases.map((city) => city.defaultBase) : stops.length > 0 ? [bases[0]!.defaultBase, ...stops] : bases.map((city) => city.defaultBase);
   const byRoad = roads.every((road) => road.basis === 'road');
@@ -87,6 +133,21 @@ function RouteCard({
       <div className="c-route__body">
         <h2 id={`route-${option.pace}`}>{option.label}</h2>
         <p className="c-aside">{option.bestFor}</p>
+        <dl className="c-route__key" aria-label="How this route differs">
+          <div>
+            <dt>Places a day</dt>
+            <dd>{option.activitiesPerDay}</dd>
+          </div>
+          <div>
+            <dt>Days run</dt>
+            <dd className="c-route__hours">{option.hours ? `${option.hours.start}–${option.hours.end}` : 'Your hours'}</dd>
+          </div>
+          <div>
+            <dt>Rest breaks</dt>
+            <dd>{option.restBreaks ?? 0}</dd>
+          </div>
+        </dl>
+        {option.visits !== undefined && option.visits > fewest ? <p className="c-route__more">{option.visits - fewest} more places than the gentlest route</p> : null}
         <ol className="c-route__cities">
           {option.route.map((base) => (
             <li key={base.cityId}>
@@ -129,20 +190,40 @@ function RouteCard({
         </ul>
         <p className="c-route__excludes">{option.budget.excludes}</p>
         <button type="button" className={featured ? 'c-button' : 'c-button c-button--quiet'} disabled={blocked || choosing !== null} onClick={() => onChoose(option.pace)}>
-          {choosing === option.pace ? 'Saving…' : `Choose ${option.label}`}
+          {choosing === option.pace ? 'Saving…' : chooseLabel}
         </button>
+        {saveNote ? <p className="c-route__note">{saveNote}</p> : null}
       </div>
     </article>
   );
 }
 
-/** "Composing…": planning each day hour by hour takes a few seconds. */
-export function Composing({ text = 'Composing three routes' }: { text?: string }) {
+/**
+ * "Composing…": planning each day hour by hour takes seconds, and the free server may first have
+ * to wake up. The wait counts up, says what is happening, and can be left.
+ */
+export function Composing({ text = 'Composing three routes', onCancel }: { text?: string; onCancel?: () => void }) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => setSeconds((value) => value + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const stage = seconds < 4 ? 'Reading opening hours, crowds and the roads between' : seconds < 12 ? 'Planning each day hour by hour for every person' : seconds < 25 ? 'Comparing rests, splits and the order of stops' : 'The server is waking up after a quiet spell. This can take up to a minute the first time.';
   return (
-    <div className="c-composing" role="status">
+    <div className="c-composing" role="status" aria-live="polite">
       <Ornament width={60} />
       <p className="c-composing__title">{text}</p>
-      <p className="c-aside">Each day is planned hour by hour for every person: openings, rests, splits and the drive between.</p>
+      <div className="c-composing__bar" aria-hidden="true">
+        <span style={{ width: `${Math.min(92, 8 + seconds * 6)}%` }} />
+      </div>
+      <p className="c-aside">
+        {stage}. {seconds > 2 ? `${seconds} s` : ''}
+      </p>
+      {onCancel ? (
+        <button type="button" className="c-link" onClick={onCancel}>
+          Go back
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -210,6 +291,7 @@ export function RoutesPage() {
   const signedIn = state.status === 'signed-in';
   const { cities, error: citiesError } = useCities();
   const draft = useMemo(readDraft, []);
+  const limits = useDayLimits();
   const [options, setOptions] = useState<ItineraryOption[] | null>(null);
   const [optionsId, setOptionsId] = useState<string | null>(null);
   const [tripId, setTripId] = useState<string | null>(null);
@@ -239,7 +321,7 @@ export function RoutesPage() {
   const choose = async (pace: Pace) => {
     if (!session) {
       localStorage.setItem(PENDING_TRY_KEY, '1');
-      localStorage.setItem(PENDING_PACE_KEY, pace);
+      rememberPendingPace(pace);
       navigate('/signup?from=compose');
       return;
     }
@@ -260,7 +342,13 @@ export function RoutesPage() {
     <div className="c-page c-routes-page">
       <JourneyHeader />
       <section className="c-places__intro">
-        <p className="c-aside">Step three of three</p>
+        <p className="c-steps">
+          <Link to="/">Your trip</Link>
+          <span aria-hidden="true">/</span>
+          <Link to="/plan/places">Places</Link>
+          <span aria-hidden="true">/</span>
+          <span aria-current="step">Routes</span>
+        </p>
         <h1>Three ways to make the journey</h1>
         <p className="c-aside">
           For {nameList(draft.members.map((member) => member.name))}, {dateRange(draft.startDate, draft.days)}. Every route keeps your must-sees and plans each day for each person.
@@ -298,8 +386,23 @@ export function RoutesPage() {
       ) : null}
       {citiesError ? <p className="c-error">{citiesError.message}</p> : null}
       {options && cities && draft.cityIds?.length ? <DroppedCities draft={draft} options={options} cities={cities} /> : null}
-      {!error && (!options || !cities) ? <Composing /> : null}
-      {options && cities ? <RouteChoice options={options} cities={cities} choosing={choosing} onChoose={(pace) => void choose(pace)} /> : null}
+      {!error && (!options || !cities) ? <Composing onCancel={() => navigate('/plan/places')} /> : null}
+      {options && cities ? (
+        <RouteChoice
+          options={options}
+          cities={cities}
+          choosing={choosing}
+          onChoose={(pace) => void choose(pace)}
+          chooseLabel={(label) => (session ? `Choose ${label}` : `Save ${label}`)}
+          saveNote={
+            session
+              ? null
+              : limits.saveDays !== null && draft.days > limits.saveDays
+                ? `Saving needs a free account, and a ${draft.days}-day trip needs a paid plan (the free plan saves up to ${limits.saveDays} days).`
+                : 'Saving needs a free account. It takes a minute, and this route is kept for you.'
+          }
+        />
+      ) : null}
     </div>
   );
 }

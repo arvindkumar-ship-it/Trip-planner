@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, type ReactNode } from 'react';
 import { match, navigate, useLocation } from './router';
 import { SessionProvider, useSession, useSignedIn } from './session';
 import { AppShell, MarketingShell } from './components/Shell';
@@ -16,17 +16,23 @@ import { ApiKeys, AuditLog, Profile, Security, WorkspaceSettings } from './pages
 import { Billing } from './pages/app/Billing';
 import { Admin } from './pages/app/Admin';
 import { api } from './api';
+import { WakeGate } from './components/WakeGate';
 import { Start } from './journey/Start';
 import { Places } from './journey/Places';
-import { RoutesPage } from './journey/Routes';
-import { SharedJourney } from './journey/JourneyTab';
+// The map (MapLibre, about a megabyte) loads only on the pages that draw one.
+const RoutesPage = lazy(() => import('./journey/Routes').then((module) => ({ default: module.RoutesPage })));
+const SharedJourney = lazy(() => import('./journey/JourneyTab').then((module) => ({ default: module.SharedJourney })));
 
 /** The composing flow has its own Lake Palace chrome, without the marketing header. */
 const JOURNEY: Record<string, () => ReactNode> = {
   '/': () => <Start />,
   '/places': () => <Places />,
   '/plan/places': () => <Places />,
-  '/plan/routes': () => <RoutesPage />,
+  '/plan/routes': () => (
+    <Suspense fallback={<WakingLoader />}>
+      <RoutesPage />
+    </Suspense>
+  ),
 };
 
 function Redirect({ to }: { to: string }) {
@@ -106,9 +112,22 @@ function Routes() {
     firstPageView = false;
   }, [clean]);
 
+  // The start page and the legal pages need nothing from the server; every other page waits for it,
+  // behind a gate that only appears when the server is asleep.
+  const needsServer = !['/', '/privacy', '/terms', '/about'].includes(clean);
+  const page = pageFor(clean);
+  return needsServer ? <WakeGate>{page}</WakeGate> : <>{page}</>;
+}
+
+function pageFor(clean: string): ReactNode {
   if (clean === '/app' || clean.startsWith('/app/')) return <SignedInArea path={clean} />;
   const shared = match('/s/:token', clean);
-  if (shared) return <SharedJourney token={shared.token!} fallback={<SharedTrip token={shared.token!} />} />;
+  if (shared)
+    return (
+      <Suspense fallback={<WakingLoader />}>
+        <SharedJourney token={shared.token!} fallback={<SharedTrip token={shared.token!} />} />
+      </Suspense>
+    );
   if (JOURNEY[clean]) return <>{JOURNEY[clean]!()}</>;
   if (AUTH[clean]) return <>{AUTH[clean]!()}</>;
   return <MarketingShell>{MARKETING[clean]?.() ?? <NotFound />}</MarketingShell>;

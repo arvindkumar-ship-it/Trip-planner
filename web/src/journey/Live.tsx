@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, type CitySummary, type LatLng, type LiveStatus, type MapDayData, type PlacePhoto, type TrafficEstimate, type Traveller } from '../api';
 import { MapView, type MapLine, type MapMarker } from '../components/MapView';
+import { MapFrame } from '../components/MapFrame';
+import { legsOfDay } from './Journey';
 import { Basis, Framed } from './Chrome';
 import { clockOf, duration, indiaNow, initialsOf, km, longDate, memberInk, minutesOf, useWeather, weatherLine } from './lib';
 import { useRoads } from './roads';
@@ -152,7 +154,12 @@ export function Live({
   }, [etaKey]);
 
   const roads = useRoads(day.segments.map((segment) => [segment.from, segment.to]));
-  const lines: MapLine[] = useMemo(() => roads.map((road, index) => ({ id: `seg-${index}`, coordinates: road.coordinates, style: 'route' as const })), [roads]);
+  const legs = useMemo(() => legsOfDay(day), [day]);
+  const lines: MapLine[] = useMemo(
+    () => legs.map((leg) => ({ id: `seg-${leg.index}`, coordinates: roads[leg.index]?.coordinates ?? [], style: leg.style, color: leg.style === 'return' ? undefined : leg.colour, faded: Boolean(next && leg.stopId && leg.stopId !== next.stop.id) })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [roads, legs, next?.stop.id],
+  );
   const colourOf = (key: string) => memberInk(Math.max(0, travellers.findIndex((traveller) => traveller.key === key)));
   const markers: MapMarker[] = [
     ...day.stops.filter((stop) => !stop.rest).map((stop) => ({ id: `stop-${stop.id}`, kind: 'photo' as const, lat: stop.lat, lng: stop.lng, title: `${stop.name}, ${stop.start}`, photoUrl: photos.get(stop.id)?.url ?? null, size: next?.stop.id === stop.id ? 50 : 36, active: next?.stop.id === stop.id, onClick: () => onOpen(stop.id) })),
@@ -172,15 +179,20 @@ export function Live({
 
   return (
     <section className="c-live" aria-label="Live trip day">
-      <div className="c-mapframe c-mapframe--live">
-        <MapView mode={camera ? '3d' : 'flat'} lines={lines} markers={markers} frame={frame} follow={camera} label="Live map of the family" padding={{ top: 70, right: 60, bottom: 60, left: 60 }} />
-        <div className="c-mapframe__label">
-          <div className="c-mapframe__title">{status.live ? 'Live' : 'Live sharing is off'}</div>
-          <div className="c-mapframe__sub">
-            {status.positions.length > 0 ? `${status.positions.length} ${status.positions.length === 1 ? 'phone' : 'phones'} sharing` : 'No one is sharing yet'}
-          </div>
-        </div>
-      </div>
+      <MapFrame label="Live map of the family" className="c-mapframe--live">
+        {() => (
+          <>
+            <MapView mode={camera ? '3d' : 'flat'} lines={lines} markers={markers} frame={frame} follow={camera} label="Live map of the family" padding={{ top: 70, right: 60, bottom: 60, left: 60 }} />
+            <div className="c-mapframe__label">
+              <div className="c-mapframe__title">{status.live ? 'Live' : 'Live sharing is off'}</div>
+              <div className="c-mapframe__sub">
+                {status.positions.length > 0 ? `${status.positions.length} ${status.positions.length === 1 ? 'phone' : 'phones'} sharing` : 'No one is sharing yet'}
+                {next ? `. The bold line is the way to ${next.stop.name}.` : ''}
+              </div>
+            </div>
+          </>
+        )}
+      </MapFrame>
 
       <aside className="c-livecard">
         {!isToday ? <p className="c-notice">This day is {longDate(day.date)}. Live mode is for the day itself; you can try it now, and drive times will be typical.</p> : null}

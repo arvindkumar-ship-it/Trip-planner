@@ -17,7 +17,7 @@ import {
 } from '@raahgir/catalog';
 import type { Plan } from '@raahgir/engine';
 import type { Database } from '../db';
-import { planBodyOf, routeCitiesOf, type DraftTrip } from '../draft';
+import { planBodyOf, routeCitiesOf, type Budget, type DraftTrip } from '../draft';
 import { HttpError } from '../http';
 import type { PlanPool } from '../planPool';
 import { parsePlanRequest } from '../requests';
@@ -168,8 +168,41 @@ function take<T>(principal: Principal, tripId: string, id: string): T {
 
 const hasItinerary = (db: Database, tripId: string) => Boolean(db.one('SELECT 1 AS found FROM itinerary_versions WHERE trip_id = ?', [tripId]));
 
-function optionCard(option: PacingOption) {
+/** How the family's budget choice moves the estimate: rooms change most, meals a little. */
+const BUDGET_SCALE: Record<Budget, { stay: [number, number]; food: [number, number] }> = {
+  simple: { stay: [0.6, 0.85], food: [0.8, 0.9] },
+  comfortable: { stay: [1, 1], food: [1, 1] },
+  luxury: { stay: [2.2, 4], food: [1.6, 2.2] },
+};
+const round50 = (value: number) => Math.round(value / 50) * 50;
+
+function budgetFor(option: PacingOption, budget: Budget) {
+  const scale = BUDGET_SCALE[budget];
+  const { stay, food, transport, tickets } = option.budget.breakdown;
+  const scaled = {
+    stay: [round50(stay[0] * scale.stay[0]), round50(stay[1] * scale.stay[1])] as [number, number],
+    food: [round50(food[0] * scale.food[0]), round50(food[1] * scale.food[1])] as [number, number],
+    transport,
+    tickets,
+  };
   return {
+    ...option.budget,
+    level: budget,
+    lowInr: scaled.stay[0] + scaled.food[0] + transport[0] + tickets[0],
+    highInr: scaled.stay[1] + scaled.food[1] + transport[1] + tickets[1],
+    breakdown: scaled,
+  };
+}
+
+const clock = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+
+function optionCard(option: PacingOption, budget: Budget = 'comfortable') {
+  const days = option.plan.legs.flatMap((leg) => [...(leg.transfer?.plan?.days ?? []), ...(leg.plan?.days ?? [])]);
+  return {
+    /** The day's hours and rest breaks: what really differs between Relaxed and Fast. */
+    hours: { start: clock(option.request.dayStart), end: clock(option.request.dayEnd) },
+    restBreaks: days.reduce((sum, day) => sum + day.items.filter((item) => item.kind === 'rest').length, 0),
+    visits: days.reduce((sum, day) => sum + day.items.filter((item) => item.kind === 'visit').length, 0),
     pace: option.pace,
     label: option.label,
     bases: option.bases,
@@ -179,7 +212,7 @@ function optionCard(option: PacingOption) {
     intercityMinutes: option.intercityMinutes,
     localTravelMinutes: option.localTravelMinutes,
     fatigue: option.fatigue,
-    budget: option.budget,
+    budget: budgetFor(option, budget),
     bestFor: option.bestFor,
     tradeOffs: option.tradeOffs,
     issues: option.issues,
@@ -214,7 +247,7 @@ export async function previewOptions(pool: PlanPool, draft: DraftTrip) {
   if (!city) throw new HttpError(400, 'draft.cityId is not a city Raahgir plans yet.');
   if (draft.days > PREVIEW_MAX_DAYS) throw new HttpError(402, `Trying without an account plans up to ${PREVIEW_MAX_DAYS} days. Create a free account for more.`, 'signup_required');
   const options = await pool.options(multiCityRequest(draft, city), routeCitiesOf(draft, CLASSIC_CIRCUIT), 'standard', Boolean(draft.cityIds?.length));
-  return { options: options.map((option) => ({ ...optionCard(option), map: itineraryMap(startHistory(option, nowIso()).versions[0]!) })) };
+  return { options: options.map((option) => ({ ...optionCard(option, draft.budget), map: itineraryMap(startHistory(option, nowIso()).versions[0]!) })) };
 }
 
 /** Runs the planner for a trip's chosen cities and keeps the three options until one is chosen. */
@@ -246,7 +279,7 @@ export async function planOptions(db: Database, pool: PlanPool, principal: Princ
   return {
     optionsId: keep(principal, row.id, 'opt', options),
     // Each option carries its map so the three routes can be drawn side by side before choosing.
-    options: options.map((option) => ({ ...optionCard(option), map: itineraryMap(startHistory(option, nowIso()).versions[0]!) })),
+    options: options.map((option) => ({ ...optionCard(option, draft.budget), map: itineraryMap(startHistory(option, nowIso()).versions[0]!) })),
   };
 }
 

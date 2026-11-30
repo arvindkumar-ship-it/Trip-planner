@@ -6,7 +6,7 @@ import { Logo } from '../../components/Shell';
 import { Field, Notice } from '../../components/ui';
 import { Loading, useAction } from '../../components/kit';
 import { loadDraft } from '../../draft';
-import { PENDING_PACE_KEY } from '../../journey/flow';
+import { takePendingPace } from '../../journey/flow';
 
 /** Only same-site paths are allowed as a post-login destination (no open redirects). */
 function safeNext(value: string | null, fallback = '/app') {
@@ -22,7 +22,7 @@ async function afterSignIn(session: Session, next: string) {
       localStorage.removeItem(PENDING_TRY_KEY);
       const trip = await api.createTrip({ draft: loadDraft() });
       // A journey composed before signup continues where it stopped: the trip opens and the chosen route is planned.
-      const pace = localStorage.getItem(PENDING_PACE_KEY);
+      const pace = takePendingPace();
       navigate(pace ? `/app/trips/${trip.id}?compose=${encodeURIComponent(pace)}` : `/app/trips/${trip.id}?imported=1`, { replace: true });
       return;
     }

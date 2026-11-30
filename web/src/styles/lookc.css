@@ -194,7 +194,7 @@ a:hover {
   margin-left: 4px;
   padding: 0 5px;
   border: 1px solid var(--c-rule);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 16px;
   color: var(--c-muted);
   vertical-align: 1px;
@@ -379,11 +379,11 @@ a:hover {
   border-right: 1px solid #ece4d2;
 }
 .c-bar__field > span {
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--c-faint);
 }
 .c-bar__field small {
-  font-size: 11.5px;
+  font-size: 12.5px;
   color: var(--c-muted);
 }
 .c-bar__field input,
@@ -602,7 +602,7 @@ a:hover {
 }
 .c-tabs__count {
   margin-left: 6px;
-  font-size: 11.5px;
+  font-size: 12.5px;
   color: var(--c-brass-deep);
 }
 .c-chooser {
@@ -911,7 +911,7 @@ a:hover {
 }
 .c-sheet__credit {
   margin: 6px 0 0;
-  font-size: 11.5px;
+  font-size: 12.5px;
   color: var(--c-muted);
 }
 .c-sheet__credit a {
@@ -968,7 +968,7 @@ a:hover {
   display: flex;
   justify-content: space-between;
   margin-top: 6px;
-  font-size: 11.5px;
+  font-size: 12.5px;
   color: var(--c-muted);
 }
 
@@ -1036,7 +1036,7 @@ a:hover {
   margin: 0 0 14px;
 }
 .c-route__facts dt {
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--c-faint);
 }
 .c-route__facts dd {
@@ -1271,7 +1271,7 @@ a:hover {
 .c-stop__travel {
   grid-column: 2 / 4;
   margin: -6px 0 2px;
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--c-faint);
 }
 .c-stop__time {
@@ -1540,7 +1540,7 @@ a:hover {
   bottom: 3px;
   overflow: hidden;
   padding: 0 6px;
-  font-size: 11.5px;
+  font-size: 12.5px;
   line-height: 20px;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -1573,7 +1573,7 @@ a:hover {
 .c-lane--axis .c-lane__track {
   height: 16px;
   background: none;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--c-muted);
 }
 .c-lane--axis .c-lane__track span {
@@ -1823,7 +1823,7 @@ a:hover {
   border-radius: 50%;
   background: var(--tint, var(--c-ink));
   color: #fff;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   box-shadow: 0 4px 14px rgba(23, 34, 59, 0.3);
   transition: opacity var(--duration) var(--ease);
@@ -2084,7 +2084,7 @@ a:hover {
   border-radius: 50%;
   background: var(--c-ink);
   color: var(--c-mist);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
 }
 .c-cities__foot {
@@ -2097,10 +2097,814 @@ a:hover {
   color: #8a3b33 !important;
 }
 .c-bar__warn .c-link {
-  font-size: 11.5px;
+  font-size: 12.5px;
 }
 .c-notice--wide {
   width: min(1320px, calc(100% - 32px));
   margin: 0 auto 20px;
   box-sizing: border-box;
+}
+
+/* ==========================================================================================
+ * Steps, adding-for banner, the card's own Add button
+ * ======================================================================================== */
+
+.c-steps {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin: 0;
+  font-family: var(--font-italic);
+  font-style: italic;
+  font-size: 14px;
+  color: var(--c-muted);
+}
+.c-steps a {
+  color: var(--c-quiet);
+}
+.c-steps [aria-current='step'] {
+  color: var(--c-ink);
+  font-style: normal;
+  font-family: var(--font-sans);
+  font-weight: 600;
+}
+
+.c-adding {
+  width: min(1240px, calc(100% - 32px));
+  margin: -6px auto 18px;
+  text-align: center;
+  font-size: 13.5px;
+  color: var(--c-muted);
+}
+.c-adding.is-person {
+  padding: 10px 14px;
+  border: 1px solid var(--c-frame);
+  background: #fbf7ee;
+  color: var(--c-ink);
+}
+
+.c-card__open {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--c-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.c-card__open .c-mount {
+  width: 100%;
+  padding: 5px;
+  box-shadow: 0 1px 0 #e5e0d3;
+  transition: box-shadow var(--duration) var(--ease);
+}
+.c-card__add {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px 0 10px;
+  border: 1px solid var(--c-ink);
+  background: rgba(255, 255, 255, 0.96);
+  color: var(--c-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.c-card__add span {
+  font-size: 15px;
+  line-height: 1;
+}
+.c-card__add.is-added {
+  background: var(--c-ink);
+  color: var(--c-mist);
+}
+.c-card__add:hover:not(.is-added) {
+  background: #fbf7ee;
+}
+
+.c-mount__empty {
+  flex-direction: column;
+  gap: 8px;
+  background: linear-gradient(180deg, #f6f4ee, #eeebe2);
+  color: var(--c-brass-deep);
+  font-size: 15px;
+}
+.c-mount__empty span {
+  max-width: 90%;
+  font-family: var(--font-display);
+  font-style: normal;
+  color: var(--c-ink);
+}
+.c-mount__empty.is-loading {
+  background: #f1efe8;
+}
+
+.c-bar__when {
+  font-size: 13px !important;
+  color: var(--c-ink) !important;
+}
+.c-people__note,
+.c-people__undo {
+  font-size: 12.5px;
+  color: var(--c-muted);
+}
+.c-people__undo {
+  margin: -6px 0 12px;
+}
+
+/* ==========================================================================================
+ * Routes: what differs, said big
+ * ======================================================================================== */
+
+.c-route__key {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin: 6px 0 12px;
+  border-top: 1px solid var(--c-line);
+  border-bottom: 1px solid var(--c-line);
+}
+.c-route__key > div {
+  padding: 10px 8px;
+  text-align: center;
+}
+.c-route__key > div + div {
+  border-left: 1px dotted var(--c-dot);
+}
+.c-route__key dt {
+  font-size: 12.5px;
+  color: var(--c-muted);
+}
+.c-route__key dd {
+  margin: 2px 0 0;
+  font-family: var(--font-display);
+  font-size: 22px;
+}
+.c-route__more {
+  margin: 0 0 12px;
+  font-size: 13.5px;
+  color: var(--c-brass-deep);
+}
+.c-route__note {
+  margin: 10px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--c-muted);
+}
+
+.c-composing__bar {
+  width: 220px;
+  height: 2px;
+  margin: 14px auto 12px;
+  background: var(--c-line);
+}
+.c-composing__bar span {
+  display: block;
+  height: 100%;
+  background: var(--c-brass);
+  transition: width 1s linear;
+}
+
+/* ==========================================================================================
+ * Trip menu: Share first, the rest under More
+ * ======================================================================================== */
+
+.c-tripmenu {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  padding-left: 18px;
+  border-left: 1px solid var(--c-line);
+}
+.c-button--small {
+  min-height: 36px;
+  padding: 0 16px;
+  font-size: 13.5px;
+}
+.c-menu {
+  position: relative;
+}
+.c-menu__button {
+  padding: 6px 2px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  color: var(--c-quiet);
+  cursor: pointer;
+}
+.c-menu__button::after {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 0 3px 7px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg);
+}
+.c-menu__list {
+  position: absolute;
+  z-index: 40;
+  right: 0;
+  top: calc(100% + 8px);
+  display: flex;
+  flex-direction: column;
+  min-width: 270px;
+  padding: 6px;
+  background: var(--c-paper);
+  border: 3px double var(--c-frame);
+  box-shadow: 0 18px 40px -18px rgba(23, 34, 59, 0.35);
+}
+.c-menu__list button {
+  padding: 10px 12px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  color: var(--c-ink);
+  cursor: pointer;
+}
+.c-menu__list button:hover,
+.c-menu__list button:focus-visible {
+  background: var(--c-mist);
+}
+
+/* ==========================================================================================
+ * The day: numbered stops in the colours of the map, the stay, the one footnote
+ * ======================================================================================== */
+
+.c-stop__num {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 6px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  vertical-align: 1px;
+}
+.c-stop__time {
+  white-space: nowrap;
+}
+.c-stop {
+  grid-template-columns: 78px 64px 1fr;
+}
+.c-stop__leg {
+  display: inline-block;
+  width: 18px;
+  height: 3px;
+  margin-right: 8px;
+  vertical-align: middle;
+}
+.c-daycard__basis {
+  margin: 12px 0 0;
+  font-size: 12.5px;
+  color: var(--c-muted);
+}
+.c-stay {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--c-rule);
+  background: #fcfbf8;
+}
+.c-stay__title {
+  margin: 0 0 8px;
+  color: var(--c-brass-deep);
+}
+.c-stay__list {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+}
+.c-stay__list li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 12px;
+  padding: 6px 0;
+  border-bottom: 1px dotted var(--c-dot);
+  font-size: 14px;
+}
+.c-stay__name {
+  font-weight: 600;
+}
+.c-stay__stars,
+.c-stay__soft {
+  font-weight: 400;
+  font-size: 12.5px;
+  color: var(--c-muted);
+}
+.c-stay__note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--c-quiet);
+}
+
+/* ==========================================================================================
+ * The map: legend of the day's order, leg labels, full screen
+ * ======================================================================================== */
+
+.c-mapframe__expand {
+  position: absolute;
+  z-index: 3;
+  top: 22px;
+  right: 22px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--c-rule);
+  background: rgba(255, 255, 255, 0.96);
+  color: var(--c-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.c-mapframe__expand:hover {
+  border-color: var(--c-ink);
+}
+.c-mapframe.is-fullscreen {
+  position: fixed !important;
+  inset: 0;
+  z-index: 90;
+  height: auto !important;
+  max-height: none !important;
+  min-height: 0 !important;
+  margin: 0;
+  border-width: 0;
+  padding: 0;
+  background: var(--c-mist);
+}
+.c-mapframe.is-fullscreen .c-mapframe__label {
+  top: 20px;
+  left: 20px;
+}
+.c-mapframe__player {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: min(640px, calc(100% - 40px));
+  padding: 10px 14px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 3px double var(--c-frame);
+}
+.c-mapframe__player input {
+  flex: 1;
+  accent-color: var(--c-ink);
+}
+
+.c-legend {
+  position: absolute;
+  z-index: 2;
+  left: 22px;
+  top: 104px;
+  max-width: min(330px, calc(100% - 44px));
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid var(--c-rule);
+}
+.c-mapframe.is-fullscreen .c-legend {
+  top: 100px;
+  left: 20px;
+  max-height: calc(100vh - 140px);
+  overflow: auto;
+}
+.c-legend__toggle {
+  display: block;
+  width: 100%;
+  padding: 9px 14px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  color: var(--c-ink);
+  cursor: pointer;
+}
+.c-legend.is-open .c-legend__toggle {
+  border-bottom: 1px solid var(--c-line);
+  color: var(--c-muted);
+  font-weight: 500;
+}
+.c-legend__list {
+  list-style: none;
+  margin: 0;
+  padding: 6px 0;
+  font-size: 13px;
+}
+.c-legend__list li {
+  position: relative;
+}
+.c-legend__start {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 14px;
+  color: var(--c-muted);
+}
+.c-legend__list button {
+  display: grid;
+  grid-template-columns: 4px 22px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 14px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  color: var(--c-ink);
+  cursor: pointer;
+}
+.c-legend__list li.is-focus button,
+.c-legend__list button:hover {
+  background: var(--c-mist);
+}
+.c-legend__line {
+  width: 4px;
+  height: 22px;
+}
+.c-legend__num {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+.c-legend__mark {
+  width: 11px;
+  height: 11px;
+  margin: 0 5px;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px var(--c-ink);
+  background: var(--c-ink);
+}
+.c-legend__mark--drive {
+  transform: rotate(45deg);
+}
+.c-legend__to {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.c-legend__min {
+  font-size: 12.5px;
+  color: var(--c-muted);
+}
+
+.rgm--leg {
+  width: auto;
+  height: auto;
+  padding: 2px 8px;
+  border: 2px solid var(--tint, var(--c-ink));
+  border-radius: 12px;
+  background: #fff;
+  color: var(--c-ink);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: pre;
+  cursor: default;
+  box-shadow: 0 2px 8px rgba(23, 34, 59, 0.18);
+}
+
+.mapview__loading {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, #f4f1eb 30%, #faf8f3 50%, #f4f1eb 70%);
+  background-size: 200% 100%;
+  animation: c-sheen 1.4s linear infinite;
+}
+@keyframes c-sheen {
+  to {
+    background-position: -200% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mapview__loading {
+    animation: none;
+  }
+}
+
+/* On a phone, on the trip day itself, the map comes before the list. */
+@media (max-width: 860px) {
+  .c-journey__grid.is-today .c-mapframe {
+    order: -1;
+  }
+  .c-journey__grid.is-today .c-days {
+    order: -2;
+  }
+  .c-legend {
+    top: auto;
+    bottom: 16px;
+    left: 12px;
+  }
+  .c-mapframe__note {
+    display: none;
+  }
+  .c-tripmenu {
+    padding-left: 0;
+    border-left: 0;
+  }
+  .c-route__key dd {
+    font-size: 19px;
+  }
+  .c-stop {
+    grid-template-columns: 66px 52px 1fr;
+  }
+}
+
+/* ==========================================================================================
+ * The signed-in app and the auth pages, in the same look as the journey
+ * ======================================================================================== */
+
+.page {
+  color: var(--c-ink);
+}
+.app-heading h1,
+.page-intro h1 {
+  font-family: var(--font-display);
+  font-weight: 400;
+}
+.card,
+.rg-card,
+.trip-tile,
+.stat,
+.price-card,
+.auth-card,
+.settings-card {
+  border-radius: 0 !important;
+  background: var(--c-paper);
+  border-color: var(--c-line) !important;
+  box-shadow: 0 1px 0 var(--c-line) !important;
+}
+.price-card--featured,
+.auth-card {
+  border: 3px double var(--c-frame) !important;
+}
+.input,
+.select,
+textarea.input {
+  border-radius: 0;
+  border-color: var(--c-rule);
+  font-family: var(--font-sans);
+}
+.input:focus {
+  border-color: var(--c-ink);
+  box-shadow: none;
+}
+.button--secondary {
+  background: var(--c-paper);
+  border-color: var(--c-rule);
+  color: var(--c-ink);
+}
+.button--tertiary {
+  color: var(--c-ink);
+}
+.badge {
+  border-radius: 0;
+  font-family: var(--font-sans);
+  letter-spacing: 0;
+  text-transform: none;
+}
+.tabs {
+  border-bottom: 1px solid var(--c-line);
+}
+.tabs__tab[aria-selected='true'] {
+  color: var(--c-ink);
+  box-shadow: inset 0 -2px 0 var(--c-ink);
+}
+.notice {
+  border-radius: 0;
+}
+.site-header,
+.site-footer {
+  background: var(--c-paper);
+  border-color: var(--c-line);
+}
+.c-mapframe__note {
+  right: 64px;
+}
+
+.c-mapframe__label {
+  max-width: calc(100% - 210px);
+}
+.c-stop__photo .c-mount__empty span {
+  display: none;
+}
+.c-route__key dd.c-route__hours {
+  font-size: 17px;
+  white-space: nowrap;
+  padding-top: 4px;
+}
+.c-lanes__key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 0 0 10px;
+  font-size: 12.5px;
+  color: var(--c-muted);
+}
+.c-lanes__swatch {
+  position: static;
+  display: inline-block;
+  width: 18px;
+  height: 12px;
+  margin-left: 8px;
+}
+.c-lanes__swatch--road {
+  height: 4px;
+  background: #c4c9d4;
+}
+.app,
+.app__main {
+  background: var(--c-mist);
+}
+.sidebar {
+  min-height: 100vh;
+}
+.c-bar__dates input {
+  min-width: 128px;
+}
+.c-bar__dates select {
+  max-width: 108px;
+}
+.c-mount__empty span {
+  display: none;
+}
+.c-sheet__photo .c-mount__empty span {
+  display: block;
+}
+
+/* ==========================================================================================
+ * Waking the server: the gate, its star game, and the quiet note on the start page
+ * ======================================================================================== */
+
+.wake-blank {
+  min-height: 100vh;
+  background: var(--c-mist);
+}
+.wake {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: var(--c-mist);
+  overflow: auto;
+}
+.wake__card {
+  width: min(480px, 100%);
+  padding: 30px 28px 26px;
+  background: var(--c-paper);
+  border: 3px double var(--c-frame);
+  text-align: center;
+}
+.wake__star {
+  color: var(--c-brass);
+}
+.wake__title {
+  margin: 8px 0 6px;
+  font-size: 30px;
+  line-height: 1.15;
+}
+.wake__status {
+  margin: 0 0 14px;
+  min-height: 1.5em;
+  font-family: var(--font-italic);
+  font-style: italic;
+  font-size: 16px;
+  color: var(--c-quiet);
+}
+.wake__bar {
+  height: 3px;
+  margin: 0 0 12px;
+  background: var(--c-line);
+}
+.wake__bar span {
+  display: block;
+  height: 100%;
+  background: var(--c-brass);
+  transition: width 0.25s linear;
+}
+.wake__bar--done span {
+  background: var(--c-green);
+}
+.wake__meta {
+  margin: 0 0 18px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--c-muted);
+}
+.wake__score {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 13px;
+  color: var(--c-muted);
+}
+.wake__score b {
+  color: var(--c-ink);
+}
+.wake__arena {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 190px;
+  border: 1px solid var(--c-rule);
+  background: radial-gradient(circle at 50% 40%, #fbf8f1, #f3f1ea);
+  touch-action: manipulation;
+  user-select: none;
+}
+.wake__target {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--c-brass);
+  cursor: pointer;
+  animation: wake-pop 0.18s ease-out;
+}
+.wake__target svg {
+  width: 100%;
+  height: 100%;
+  fill: currentColor;
+  filter: drop-shadow(0 2px 4px rgba(118, 89, 43, 0.35));
+}
+.wake__target:hover {
+  color: var(--c-brass-deep);
+}
+@keyframes wake-pop {
+  from {
+    transform: translate(-50%, -50%) scale(0.3);
+  }
+  to {
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+.wake__fact {
+  min-height: 3em;
+  margin: 12px 0 0;
+  font-family: var(--font-italic);
+  font-style: italic;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--c-ink);
+}
+.wake-note {
+  width: min(980px, calc(100% - 32px));
+  margin: 14px auto 0;
+  text-align: center;
+  font-size: 13.5px;
+  color: var(--c-muted);
+}
+.wake-note__dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--c-brass);
+  vertical-align: 1px;
+  animation: c-breathe-dot 1.2s ease-in-out infinite alternate;
+}
+@keyframes c-breathe-dot {
+  to {
+    opacity: 0.3;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wake__target,
+  .wake-note__dot {
+    animation: none;
+  }
+  .wake__bar span {
+    transition: none;
+  }
+}
+.wake__title + .wake__bar {
+  margin-top: 16px;
 }

@@ -92,3 +92,22 @@ export const writeDraft = saveDraft;
 
 /** After signup, the app finishes what the anonymous visitor started: this is the pace they chose. */
 export const PENDING_PACE_KEY = 'raahgir.compose.pace';
+/** A pace chosen before signup is honoured only for a little while, and only once. */
+const PENDING_PACE_MS = 2 * 60 * 60 * 1000;
+
+export function rememberPendingPace(pace: string): void {
+  localStorage.setItem(PENDING_PACE_KEY, JSON.stringify({ pace, at: Date.now() }));
+}
+
+/** Reads and forgets the pace chosen before signup, so it can never surprise a later trip. */
+export function takePendingPace(): string | null {
+  const saved = localStorage.getItem(PENDING_PACE_KEY);
+  localStorage.removeItem(PENDING_PACE_KEY);
+  if (!saved) return null;
+  try {
+    const { pace, at } = JSON.parse(saved) as { pace?: string; at?: number };
+    return pace && at && Date.now() - at < PENDING_PACE_MS ? pace : null;
+  } catch {
+    return null;
+  }
+}

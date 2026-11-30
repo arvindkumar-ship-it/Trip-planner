@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { AgeBand } from '@raahgir/engine';
 import { newMember, type DraftMember, type DraftTrip } from '../draft';
 import { navigate, useDocumentTitle } from '../router';
@@ -6,9 +6,14 @@ import { BUDGET_TEXT, FEELS, feelsOf, gatewayOf, ORIGINS, readDraft, withFeels, 
 import { Framed, JourneyHeader, Ornament, PhotoCredits } from './Chrome';
 import { addDays, dateRange, indiaNow, nameList, useCities, usePhotos } from './lib';
 import type { CitySummary } from '../api';
+import { Link } from '../router';
+import { useDayLimits } from './limits';
+import { WakeNote } from '../components/WakeGate';
 
 const AGE_TEXT: Record<AgeBand, string> = { senior: 'Grandparent', adult: 'Adult', teen: 'Teenager', child: 'Child' };
 const MAX_DAYS = 10;
+/** Names the app gives before the family types their own. */
+const DEFAULT_NAME = /^(Grandparent|Adult|Teenager|Child)( \d+)?$/;
 
 /**
  * The fewest days that fit `cities` cities. It mirrors the planner's route rules (catalog
@@ -37,6 +42,7 @@ export function Start() {
   const [feels, setFeels] = useState<string[]>(() => feelsOf(readDraft()));
   const [editing, setEditing] = useState<'people' | 'cities' | null>(null);
   const { cities } = useCities();
+  const limits = useDayLimits();
   const photos = usePhotos(FEELS.map((feel) => feel.photoPlaceId), 1200);
 
   const update = (patch: Partial<DraftTrip>) => setDraft((current) => ({ ...current, ...patch }));
@@ -96,19 +102,38 @@ export function Start() {
               <input type="date" value={draft.startDate} min={indiaNow().date} onChange={(event) => event.target.value && update({ startDate: event.target.value })} aria-label="First day" />
               <select value={draft.days} onChange={(event) => update({ days: Number(event.target.value) })} aria-label="Number of days">
                 {Array.from({ length: MAX_DAYS }, (_, index) => index + 1).map((days) => (
-                  <option key={days} value={days}>
+                  <option key={days} value={days} disabled={!limits.signedIn && days > limits.previewDays}>
                     {days} {days === 1 ? 'day' : 'days'}
+                    {!limits.signedIn && days > limits.previewDays ? ' (account)' : limits.saveDays !== null && days > limits.saveDays ? ' (paid)' : ''}
                   </option>
                 ))}
               </select>
             </div>
-            <small>{dateRange(draft.startDate, draft.days)}</small>
+            <small className="c-bar__when">{dateRange(draft.startDate, draft.days)}</small>
+            {limits.saveDays !== null && draft.days > limits.saveDays ? (
+              <small className="c-bar__warn">
+                {limits.signedIn ? `Your ${limits.planName ?? ''} plan saves trips up to ${limits.saveDays} days.` : `You can see the routes. Saving a trip longer than ${limits.saveDays} days needs a paid plan.`}{' '}
+                <Link to="/pricing" className="c-link">
+                  See plans
+                </Link>
+              </small>
+            ) : null}
           </label>
           <div className="c-bar__field c-bar__field--people">
             <span id="c-travelling">Travelling</span>
             <button type="button" className="c-bar__people" aria-labelledby="c-travelling" aria-expanded={editing === 'people'} onClick={() => setEditing(editing === 'people' ? null : 'people')}>
               {nameList(draft.members.map((member) => member.name)) || 'Add travellers'}
             </button>
+            {draft.members.some((member) => DEFAULT_NAME.test(member.name)) ? (
+              <small>
+                <button type="button" className="c-link" onClick={() => setEditing('people')}>
+                  Add their names
+                </button>{' '}
+                so the plan can say who does what
+              </small>
+            ) : (
+              <small>{draft.members.length} {draft.members.length === 1 ? 'person' : 'people'}</small>
+            )}
             {editing === 'people' ? <PeopleEditor members={draft.members} onChange={(members) => update({ members })} onClose={() => setEditing(null)} /> : null}
           </div>
           <label className="c-bar__field">
@@ -123,10 +148,12 @@ export function Start() {
             <small>{BUDGET_TEXT[draft.budget ?? 'comfortable'].hint}</small>
           </label>
           <button type="submit" className="c-bar__go" disabled={draft.members.length === 0}>
-            Compose
+            Choose places
           </button>
         </div>
       </form>
+
+      <WakeNote />
 
       <Ornament />
 
@@ -170,14 +197,18 @@ function PeopleEditor({ members, onChange, onClose }: { members: DraftMember[]; 
     };
   }, [onClose]);
   const set = (index: number, patch: Partial<DraftMember>) => onChange(members.map((member, at) => (at === index ? { ...member, ...patch } : member)));
-  const counts = useMemo(() => members.length, [members]);
+  const [removed, setRemoved] = useState<{ member: DraftMember; at: number } | null>(null);
+  const remove = (index: number) => {
+    setRemoved({ member: members[index]!, at: index });
+    onChange(members.filter((_, at) => at !== index));
+  };
 
   return (
     <div className="c-people" ref={panel} role="dialog" aria-label="Who is travelling">
       <ul>
         {members.map((member, index) => (
           <li key={member.key}>
-            <input aria-label="Name" value={member.name} maxLength={40} onChange={(event) => set(index, { name: event.target.value })} />
+            <input aria-label="Name" value={DEFAULT_NAME.test(member.name) ? '' : member.name} placeholder={member.name === 'Grandparent' ? 'Dadi, Nana…' : member.ageBand === 'child' ? 'Riya, Kabir…' : 'Name'} maxLength={40} onChange={(event) => set(index, { name: event.target.value || newMember(member.ageBand, []).name })} />
             <select aria-label={`${member.name}'s age`} value={member.ageBand} onChange={(event) => set(index, { ...newMember(event.target.value as AgeBand, []), key: member.key, name: member.name, feelings: member.feelings, comparisons: member.comparisons, mustSee: member.mustSee })}>
               {(Object.keys(AGE_TEXT) as AgeBand[]).map((age) => (
                 <option key={age} value={age}>
@@ -189,12 +220,31 @@ function PeopleEditor({ members, onChange, onClose }: { members: DraftMember[]; 
               <input type="checkbox" checked={member.mobility !== 'full'} onChange={(event) => set(index, { mobility: event.target.checked ? 'limited' : 'full' })} />
               Walks less
             </label>
-            <button type="button" className="c-link" onClick={() => onChange(members.filter((_, at) => at !== index))} disabled={counts <= 1} aria-label={`Remove ${member.name}`}>
-              Remove
-            </button>
+            {members.length > 1 ? (
+              <button type="button" className="c-link" onClick={() => remove(index)} aria-label={`Remove ${member.name}`}>
+                Remove
+              </button>
+            ) : (
+              <span className="c-people__note">At least one traveller</span>
+            )}
           </li>
         ))}
       </ul>
+      {removed ? (
+        <p className="c-people__undo">
+          {removed.member.name} removed.{' '}
+          <button
+            type="button"
+            className="c-link"
+            onClick={() => {
+              onChange([...members.slice(0, removed.at), removed.member, ...members.slice(removed.at)]);
+              setRemoved(null);
+            }}
+          >
+            Undo
+          </button>
+        </p>
+      ) : null}
       <div className="c-people__add">
         <span>Add</span>
         {(Object.keys(AGE_TEXT) as AgeBand[]).map((age) => (

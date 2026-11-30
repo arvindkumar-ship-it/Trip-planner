@@ -52,7 +52,18 @@ export function JourneyHeader({ middle, right }: { middle?: ReactNode; right?: R
 export function Framed({ photo, alt, className = '', ratio }: { photo: PlacePhoto | null | undefined; alt: string; className?: string; ratio?: string }) {
   return (
     <div className={`c-mount ${className}`} style={ratio ? { aspectRatio: ratio } : undefined}>
-      {photo ? <img src={photo.url} alt={alt} loading="lazy" decoding="async" /> : <div className="c-mount__empty">{photo === undefined ? '' : alt}</div>}
+      {photo ? (
+        <img src={photo.url} alt={alt} loading="lazy" decoding="async" />
+      ) : (
+        <div className={`c-mount__empty${photo === undefined ? ' is-loading' : ''}`}>
+          {photo === undefined ? null : (
+            <>
+              <Star size={22} />
+              <span>{alt}</span>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -79,8 +90,13 @@ export function PhotoCredits({ photos }: { photos: Array<PlacePhoto | null | und
   );
 }
 
-/** A small honest label for a figure: "typical", "forecast", "estimated" or "live". */
+/**
+ * A small label for a figure that is not the usual kind. Most figures are planned estimates or
+ * typical values, and each section says so once in a footnote; a label on every number would
+ * drown the ones that matter. So only "live", "forecast" and "straight line" are marked here.
+ */
 export function Basis({ kind }: { kind: 'live' | 'forecast' | 'typical' | 'estimated' | 'road' | 'straight' }) {
+  if (kind === 'typical' || kind === 'estimated' || kind === 'road') return null;
   const text = { live: 'live', forecast: 'forecast', typical: 'typical', estimated: 'estimate', road: 'by road', straight: 'straight line' }[kind];
   return <span className={`c-basis c-basis--${kind}`}>{text}</span>;
 }

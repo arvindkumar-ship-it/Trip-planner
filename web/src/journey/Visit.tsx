@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CitySummary, MapDayData, PlacePhoto } from '../api';
-import { MapView, type MapLine, type MapMarker } from '../components/MapView';
+import { MapView, type MapLine, type MapMarker, type MapSolid } from '../components/MapView';
+import { MapFrame } from '../components/MapFrame';
+import { legsOfDay } from './Journey';
 import { Basis } from './Chrome';
 import { clockOf, dayWord, initialsOf, memberInk, minutesOf, nameList } from './lib';
 import { useRoads } from './roads';
@@ -17,7 +19,21 @@ const SPEEDS = [
  * along the real roads. When the group splits (Papa and Riya up the ramparts, Dadi and Mummy at
  * the stepwell), each part walks its own way and the lanes below show who is where.
  */
-export function Visit({ day, city, photos, members, onOpen }: { day: MapDayData; city: CitySummary | undefined; photos: Map<string, PlacePhoto | null>; members: Array<{ id: string; name: string }>; onOpen: (id: string) => void }) {
+export function Visit({
+  day,
+  city,
+  photos,
+  members,
+  popularity,
+  onOpen,
+}: {
+  day: MapDayData;
+  city: CitySummary | undefined;
+  photos: Map<string, PlacePhoto | null>;
+  members: Array<{ id: string; name: string }>;
+  popularity: (placeId: string) => number;
+  onOpen: (id: string) => void;
+}) {
   const timeline = useMemo(() => timelineOf(day), [day]);
   const roads = useRoads(day.segments.map((segment) => [segment.from, segment.to]));
   const [t, setT] = useState(timeline.start);
@@ -72,12 +88,18 @@ export function Visit({ day, city, photos, members, onOpen }: { day: MapDayData;
     return phase && t >= phase.to ? '1' : '0';
   }).join('');
   const splitKey = split && where.stop ? `${where.stop.id}:${split.at.lat},${split.at.lng}` : '';
+  const legs = useMemo(() => legsOfDay(day), [day]);
   const lines = useMemo((): MapLine[] => {
-    const out: MapLine[] = roads.map((road, index) => ({ id: `seg-${index}`, coordinates: road.coordinates, style: doneMask[index] === '1' ? 'done' : day.segments[index]?.kind === 'drive' ? 'drive' : 'route' }));
+    const out: MapLine[] = legs.map((leg) => ({
+      id: `seg-${leg.index}`,
+      coordinates: roads[leg.index]?.coordinates ?? [],
+      style: doneMask[leg.index] === '1' ? 'done' : leg.style,
+      color: leg.style === 'return' ? undefined : leg.colour,
+    }));
     if (split && where.stop) out.push({ id: 'split', coordinates: [[where.stop.lng, where.stop.lat], [split.at.lng, split.at.lat]], style: 'walk' });
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roads, doneMask, splitKey]);
+  }, [roads, legs, doneMask, splitKey]);
 
   const visits = day.stops.filter((stop) => !stop.rest);
   const markers: MapMarker[] = [
@@ -85,6 +107,26 @@ export function Visit({ day, city, photos, members, onOpen }: { day: MapDayData;
     ...(city ? [{ id: 'stay', kind: 'stay' as const, lat: city.defaultBase.lat, lng: city.defaultBase.lng, title: `Hotel: ${city.defaultBase.name}` }] : []),
     { id: 'group', kind: 'group' as const, lat: where.lat, lng: where.lng, title: nameList(together.map((member) => member.name)), people: together.map((member) => face(member.id)) },
     ...(split ? [{ id: 'split-group', kind: 'group' as const, lat: split.at.lat, lng: split.at.lng, title: `${nameList(split.memberIds.map((id) => face(id).name))}: ${split.activity}`, people: split.memberIds.map(face) }] : []),
+  ];
+
+  // In 3D each stop stands up as a brass star pillar (taller for famous places), and the family as coloured columns.
+  const solids: MapSolid[] = [
+    ...visits.map((stop) => ({
+      id: `pillar-${stop.id}`,
+      shape: 'star' as const,
+      lat: stop.lat,
+      lng: stop.lng,
+      radiusM: where.stop?.id === stop.id ? 34 : 26,
+      heightM: 40 + 90 * popularity(stop.id),
+      color: where.stop?.id === stop.id ? '#17223B' : '#B9975A',
+    })),
+    ...together.map((member, index) => {
+      const angle = (index / Math.max(1, together.length)) * Math.PI * 2;
+      return { id: `col-${member.id}`, shape: 'disc' as const, lat: where.lat + Math.sin(angle) * 0.00016, lng: where.lng + Math.cos(angle) * 0.00018, radiusM: 7, heightM: 26, color: face(member.id).color };
+    }),
+    ...(split
+      ? split.memberIds.map((id, index) => ({ id: `col-${id}`, shape: 'disc' as const, lat: split.at.lat + Math.sin(index * 2.1) * 0.00014, lng: split.at.lng + Math.cos(index * 2.1) * 0.00016, radiusM: 7, heightM: 26, color: face(id).color }))
+      : []),
   ];
 
   const camera = follow && playing ? { lat: where.lat, lng: where.lng, zoom: where.phase?.kind === 'move' && where.phase.drive ? 11 : 15.5, bearing: where.phase?.kind === 'move' ? where.bearing : undefined, pitch: 60, instant: true } : null;
@@ -104,15 +146,27 @@ export function Visit({ day, city, photos, members, onOpen }: { day: MapDayData;
 
   return (
     <section className="c-visit" aria-label={`${dayWord(day.dayNumber)} in 3D`}>
-      <div className="c-mapframe c-mapframe--visit">
-        <MapView mode="3d" lines={lines} markers={markers} frame={frameAll} follow={camera} label={`${dayWord(day.dayNumber)} in 3D`} padding={{ top: 80, right: 80, bottom: 80, left: 80 }} />
-        <div className="c-mapframe__label">
-          <div className="c-mapframe__title">{clockOf(t)}</div>
-          <div className="c-mapframe__sub" aria-live="polite">
-            {status}
-          </div>
-        </div>
-      </div>
+      <MapFrame label={`${dayWord(day.dayNumber)} in 3D`} className="c-mapframe--visit">
+        {(fullscreen) => (
+          <>
+            <MapView mode="3d" lines={lines} markers={markers} solids={solids} frame={frameAll} follow={camera} label={`${dayWord(day.dayNumber)} in 3D`} padding={fullscreen ? { top: 120, right: 120, bottom: 120, left: 120 } : { top: 80, right: 80, bottom: 80, left: 80 }} />
+            <div className="c-mapframe__label">
+              <div className="c-mapframe__title">{clockOf(t)}</div>
+              <div className="c-mapframe__sub" aria-live="polite">
+                {status}
+              </div>
+            </div>
+            {fullscreen ? (
+              <div className="c-mapframe__player">
+                <button type="button" className="c-button" onClick={() => (t >= timeline.end ? (setT(timeline.start), setPlaying(true)) : setPlaying(!playing))}>
+                  {playing ? 'Pause' : 'Play the day'}
+                </button>
+                <input type="range" min={timeline.start} max={timeline.end} step={1} value={t} aria-label="Time of day" onChange={(event) => { setPlaying(false); setT(Number(event.target.value)); }} />
+              </div>
+            ) : null}
+          </>
+        )}
+      </MapFrame>
 
       <div className="c-replay">
         <div className="c-replay__controls">
@@ -134,7 +188,7 @@ export function Visit({ day, city, photos, members, onOpen }: { day: MapDayData;
             Follow the family
           </label>
           <span className="c-replay__note">
-            Times are the plan’s <Basis kind="estimated" />
+            Times are the plan’s estimates
           </span>
         </div>
         <input
@@ -151,6 +205,12 @@ export function Visit({ day, city, photos, members, onOpen }: { day: MapDayData;
             setT(Number(event.target.value));
           }}
         />
+        <p className="c-lanes__key" aria-hidden="true">
+          <span className="c-lanes__swatch c-lane__block--stop" /> Together at a stop
+          <span className="c-lanes__swatch c-lane__block--split" /> Split off
+          <span className="c-lanes__swatch c-lane__block--rest" /> Resting
+          <span className="c-lanes__swatch c-lanes__swatch--road" /> On the road
+        </p>
         <div className="c-lanes" role="table" aria-label="Who is where">
           {members.map((member, index) => (
             <div key={member.id} className="c-lane" role="row">

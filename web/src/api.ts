@@ -1,5 +1,6 @@
 import type { Category, DayAssessment, DayFlag, FatigueLevel, Plan, Tag } from '@raahgir/engine';
 import { dislikedTags, likedTags, type DraftMember, type DraftTrip } from './draft';
+import { markWarm } from './lib/wake';
 
 /* ------------------------------------------------------------------------------------------
  * Types shared with the server's JSON
@@ -341,7 +342,11 @@ export interface ItineraryOption {
   intercityMinutes: number;
   localTravelMinutes: number;
   fatigue: { level: FatigueLevel; score: number; basis: 'estimated' };
-  budget: { lowInr: number; highInr: number; excludes: string; basis: 'estimated' };
+  budget: { lowInr: number; highInr: number; excludes: string; basis: 'estimated'; level?: Budget; breakdown?: Record<'stay' | 'food' | 'transport' | 'tickets', [number, number]> };
+  /** The day's hours under this option, and how many rest breaks and visits it has in all. */
+  hours?: { start: string; end: string };
+  restBreaks?: number;
+  visits?: number;
   bestFor: string;
   tradeOffs: string[];
   issues: Array<{ severity: 'block' | 'warn'; message: string }>;
@@ -487,6 +492,8 @@ export async function request<T>(method: string, path: string, body?: unknown): 
   } catch {
     throw new ApiError('Could not reach Raahgir. Check your connection and try again.', 0);
   }
+  // Any answer from the server itself (not a proxy's 502/503/504 while it boots) means it is awake.
+  if (response.status < 502 || response.status > 504) markWarm();
   const payload = (await response.json().catch(() => ({}))) as { error?: string; code?: string };
   if (!response.ok) {
     if (response.status === 401 && payload.code === 'unauthenticated') window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
