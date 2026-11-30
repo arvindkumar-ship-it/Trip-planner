@@ -73,13 +73,18 @@ export function geoOf(req: IncomingMessage) {
 }
 
 const INTERNAL = /^\/api\/(admin|health|track|config)(\/|$)/;
+/** Requests the app repeats while it waits: a background plan's status, live positions. */
+const STATUS_POLL = /^\/api\/(try\/options\/[^/]+|trips\/[^/]+\/itinerary\/options\/[^/]+|trips\/[^/]+\/live(\/stream)?|share\/[^/]+\/live(\/stream)?)$/;
 
 export class Telemetry {
   private buffer: LogEntry[] = [];
   private readonly timer: NodeJS.Timeout;
 
   constructor(private readonly db: Database) {
-    this.timer = setInterval(() => this.flush(), 1000);
+    // Every write to the database is also a change Litestream copies to Backblaze, and B2 bills the
+    // listing that follows. Writing the traffic log in batches every 15 seconds, rather than every
+    // second, cuts those changes more than tenfold; the admin console reads it a few seconds later.
+    this.timer = setInterval(() => this.flush(), 15_000);
     this.timer.unref();
   }
 
@@ -92,6 +97,9 @@ export class Telemetry {
   recordResponse(req: IncomingMessage, res: ServerResponse, startedAt: number) {
     const path = new URL(req.url ?? '/', 'http://localhost').pathname;
     if (!path.startsWith('/api/')) return;
+    // The app asks these every few seconds while it waits (a plan being made, live positions):
+    // logging each one would fill the table and keep the database, and its backup, busy for nothing.
+    if (req.method === 'GET' && STATUS_POLL.test(path)) return;
     const meta = metaOf.get(res) ?? {};
     const geo = geoOf(req);
     this.record({
