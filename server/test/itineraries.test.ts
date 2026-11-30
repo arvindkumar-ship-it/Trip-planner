@@ -149,7 +149,9 @@ describe('share link for an itinerary', () => {
     assert.equal(shared.status, 200);
     assert.deepEqual(shared.body.route.map((entry: any) => entry.cityId), ['jaipur', 'pushkar-ajmer']);
     assert.ok(shared.body.route.every((entry: any) => entry.cityName && entry.nights >= 2));
-    assert.deepEqual(Object.keys(shared.body.travellers[0]).sort(), ['ageBand', 'name']);
+    // First name, age band and an opaque key (a phone picks who it is on the live trip day); nothing else.
+    assert.deepEqual(Object.keys(shared.body.travellers[0]).sort(), ['ageBand', 'key', 'name']);
+    assert.ok(Array.isArray(shared.body.map.days) && shared.body.map.days.length > 0);
     assert.equal(shared.body.brand, null);
     assert.match(shared.body.notice, /not live or measured/);
     assert.doesNotMatch(JSON.stringify(shared.body), /heatTolerance|crowdTolerance|taste/);

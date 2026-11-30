@@ -32,6 +32,22 @@ export interface MapStop extends LatLng {
   end: string;
   /** Minutes on the road before this stop (estimated). */
   travelMinutes: number;
+  /** The place's category (fort, temple, food...), absent for a rest. */
+  category?: string;
+  /** Part of the group does something else during this stop. */
+  split?: MapSplit;
+}
+
+/** While the rest of the group is at a stop, some members are elsewhere. */
+export interface MapSplit {
+  memberIds: string[];
+  /** The members' names, in the same order as memberIds. */
+  names: string[];
+  activity: string;
+  placeId?: string;
+  /** Where the split-off members are; absent when they stay at the stop itself (rest in the car, a café inside). */
+  at?: LatLng & { name: string };
+  why: string;
 }
 
 export interface MapSegment {
@@ -56,6 +72,8 @@ export interface MapDay {
 }
 
 export interface ItineraryMap {
+  /** Every traveller, by id, so a client can draw them as people. */
+  members: Array<{ id: string; name: string }>;
   pins: MapPin[];
   days: MapDay[];
   basis: 'estimated';
@@ -78,6 +96,8 @@ export function itineraryMap(version: ItineraryVersion): ItineraryMap {
 
   const days: MapDay[] = [];
   const { legs } = version.plan;
+  const members = new Map<string, string>();
+  for (const leg of legs) for (const member of leg.plan?.members ?? leg.transfer?.plan?.members ?? []) members.set(member.memberId, member.name);
   legs.forEach((leg, legIndex) => {
     const city = findCity(leg.cityId);
     if (!city) return;
@@ -123,7 +143,22 @@ export function itineraryMap(version: ItineraryVersion): ItineraryMap {
           const to: LatLng = place ?? base;
           segments.push({ from: at, to, minutes: item.travelMinutes, kind: 'local' });
           onRoad += item.travelMinutes;
-          stops.push({ id: item.kind === 'visit' ? item.placeId : '~rest', name: item.kind === 'visit' ? item.name : 'Rest at base', rest: item.kind === 'rest', lat: to.lat, lng: to.lng, start: item.start, end: item.end, travelMinutes: item.travelMinutes });
+          const stop: MapStop = { id: item.kind === 'visit' ? item.placeId : '~rest', name: item.kind === 'visit' ? item.name : 'Rest at base', rest: item.kind === 'rest', lat: to.lat, lng: to.lng, start: item.start, end: item.end, travelMinutes: item.travelMinutes };
+          if (item.kind === 'visit') {
+            stop.category = item.category;
+            if (item.split) {
+              const elsewhere = item.split.placeId ? city.places.find((candidate) => candidate.id === item.split?.placeId) : undefined;
+              stop.split = {
+                memberIds: item.split.memberIds,
+                names: item.split.memberIds.map((id) => members.get(id) ?? id),
+                activity: item.split.activity,
+                ...(item.split.placeId ? { placeId: item.split.placeId } : {}),
+                ...(elsewhere ? { at: { lat: elsewhere.lat, lng: elsewhere.lng, name: elsewhere.name } } : {}),
+                why: item.split.why,
+              };
+            }
+          }
+          stops.push(stop);
           if (place && item.kind === 'visit') pin(place, item.name, 'activity', dayNumber, item.placeId);
           at = to;
         }
@@ -134,5 +169,5 @@ export function itineraryMap(version: ItineraryVersion): ItineraryMap {
     }
   });
 
-  return { pins: [...pins.values()], days, basis: 'estimated' };
+  return { members: [...members].map(([id, name]) => ({ id, name })), pins: [...pins.values()], days, basis: 'estimated' };
 }

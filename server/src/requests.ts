@@ -13,7 +13,8 @@ export interface MemberProfile {
 }
 
 const MAX_MEMBERS = 12;
-const MAX_DAYS = 5;
+/** The longest trip the engine plans; each workspace's plan sets its own limit below this. */
+const MAX_DAYS = 10;
 const MAX_COMPARISONS = 40;
 
 export function parseProfile(value: unknown, field: string): MemberProfile {

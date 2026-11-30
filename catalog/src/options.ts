@@ -201,12 +201,16 @@ export function estimateBudget(plan: MultiCityPlan, route: RouteBase[], people: 
  * must-sees and exclusions come from `request`; Relaxed and Balanced also
  * shorten the day and slow the group's pace, never beyond what the request
  * and each person already allow.
+ *
+ * With `keepAll` (the family named its cities), every option visits all of them that fit the
+ * trip's length, and the options differ only in pace, hours and nights; Raahgir never drops a
+ * city the family asked for to make an option slower.
  */
-export function planPacingOptions(request: TripRequest, cityIds: string[] = CLASSIC_CIRCUIT, depth: Depth = 'standard'): PacingOption[] {
+export function planPacingOptions(request: TripRequest, cityIds: string[] = CLASSIC_CIRCUIT, depth: Depth = 'standard', options: { keepAll?: boolean } = {}): PacingOption[] {
   const known = cityIds.filter((id, index) => findCity(id) && cityIds.indexOf(id) === index);
   const built = (Object.keys(SHAPES) as PacingId[]).map((pace) => {
     const shape = SHAPES[pace];
-    const route = evenRoute(known.slice(0, baseCount(request.days, known.length, shape.baseShare)), request.days);
+    const route = evenRoute(known.slice(0, baseCount(request.days, known.length, options.keepAll ? 1 : shape.baseShare)), request.days);
     const dayStart = Math.max(request.dayStart, shape.dayStartNotBefore ? toMinutes(shape.dayStartNotBefore) : 0);
     const dayEnd = Math.min(request.dayEnd, shape.dayEndNotAfter ? toMinutes(shape.dayEndNotAfter) : 24 * 60);
     const members = setGroupPace(request.members, pace);

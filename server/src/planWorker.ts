@@ -6,7 +6,7 @@ import { planTrip, type Depth, type TripRequest } from '@raahgir/engine';
 
 export type PlanWork =
   | { kind?: 'plan'; trip: TripRequest; depth: Depth }
-  | { kind: 'options'; trip: TripRequest; cityIds: string[]; depth: Depth }
+  | { kind: 'options'; trip: TripRequest; cityIds: string[]; depth: Depth; keepAll?: boolean }
   | { kind: 'replan'; history: ItineraryHistory; change: ReplanChange; depth: Depth };
 
 export type PlanJob = { id: number } & PlanWork;
@@ -15,7 +15,7 @@ parentPort!.on('message', (job: PlanJob) => {
   const { id } = job;
   try {
     if (job.kind === 'options') {
-      parentPort!.postMessage({ id, result: planPacingOptions(job.trip, job.cityIds, job.depth) });
+      parentPort!.postMessage({ id, result: planPacingOptions(job.trip, job.cityIds, job.depth, { keepAll: job.keepAll }) });
     } else if (job.kind === 'replan') {
       parentPort!.postMessage({ id, result: requestReplan(job.history, job.change, job.depth) });
     } else {

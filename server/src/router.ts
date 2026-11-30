@@ -88,6 +88,9 @@ export class Reply {
   ) {}
 }
 
+/** Return this from a handler that wrote its own response (a live event stream). */
+export const STREAMED = Symbol('streamed');
+
 type Handler = (ctx: Ctx) => unknown | Promise<unknown>;
 
 interface Route {
@@ -149,6 +152,7 @@ export class Router {
       authenticate(ctx, found.route.auth);
       tag(res, { userId: ctx.principal?.user.id ?? null, workspaceId: ctx.principal?.workspace.id ?? null, apiKeyId: ctx.principal?.apiKeyId ?? null });
       const result = await found.route.handler(ctx);
+      if (result === STREAMED) return true;
       if (result instanceof Reply) {
         if (result.contentType.startsWith('application/json')) sendJson(res, result.status, result.body, { ...ctx.cookieHeader, ...result.headers });
         else {
@@ -163,6 +167,10 @@ export class Router {
       const status = error instanceof HttpError ? error.status : 500;
       if (status === 500) console.error(error);
       const message = status === 500 ? 'Something went wrong on our side. Please try again.' : (error as Error).message;
+      if (res.headersSent) {
+        res.end();
+        return true;
+      }
       sendJson(res, status, { error: message, code: error instanceof HttpError ? error.code : undefined }, ctx.cookieHeader);
     }
     return true;

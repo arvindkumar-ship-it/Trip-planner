@@ -1,5 +1,6 @@
 import type { Place, Tag, Weekday } from '@raahgir/engine';
 import { toMinutes } from '@raahgir/engine';
+import { POPULARITY } from './guides';
 
 /**
  * Small helpers shared by every city file, so each catalogue entry reads as
@@ -14,7 +15,11 @@ export interface PlaceInput extends Omit<Place, 'hours' | 'closedOn' | 'tags'> {
   closedOn?: Weekday[];
 }
 
-export const place = ({ closedOn = [], ...input }: PlaceInput): Place => ({ ...input, closedOn });
+/** A catalogue place. Landmarks get their popularity weight (guides.ts) here, so every way of loading a city has it. */
+export const place = ({ closedOn = [], ...input }: PlaceInput): Place => {
+  const popularity = input.popularity ?? POPULARITY[input.id];
+  return { ...input, closedOn, ...(popularity === undefined ? {} : { popularity }) };
+};
 
 /**
  * Hourly road congestion for a city, from free flow (1) at night to `peak`

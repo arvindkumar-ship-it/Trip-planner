@@ -17,7 +17,7 @@ import {
 } from '@raahgir/catalog';
 import type { Plan } from '@raahgir/engine';
 import type { Database } from '../db';
-import { planBodyOf, type DraftTrip } from '../draft';
+import { planBodyOf, routeCitiesOf, type DraftTrip } from '../draft';
 import { HttpError } from '../http';
 import type { PlanPool } from '../planPool';
 import { parsePlanRequest } from '../requests';
@@ -98,6 +98,7 @@ export function getItinerary(db: Database, principal: Principal, tripId: string,
 
   const full = parseJson<ItineraryVersion>(chosen.version_json, null as unknown as ItineraryVersion);
   const { request: _request, ...shown } = full;
+  const draft = parseJson<DraftTrip | null>(row.draft_json, null);
   return {
     tripId: row.id,
     latestVersion: rows[0]!.version,
@@ -116,6 +117,10 @@ export function getItinerary(db: Database, principal: Principal, tripId: string,
         summary: parsed.summary,
       };
     }),
+    /** Who is travelling (key, first name, age band) and where they start from: the live trip day needs both. */
+    travellers: (draft?.members ?? []).map((member) => ({ key: member.key, name: member.name, ageBand: member.ageBand })),
+    origin: draft?.origin ?? null,
+    budget: draft?.budget ?? null,
   };
 }
 
@@ -181,6 +186,37 @@ function optionCard(option: PacingOption) {
   };
 }
 
+/**
+ * The engine request for a draft over several cities. It is checked against the start city,
+ * then the must-sees in the other cities go back in so each base plans its own (the
+ * multi-city planner keeps only the ones in that base's city).
+ */
+function multiCityRequest(draft: DraftTrip, city: NonNullable<ReturnType<typeof findCity>>) {
+  const { trip } = parsePlanRequest(planBodyOf(draft, 'standard'), city);
+  trip.mustSee = [...new Set([...trip.mustSee, ...draft.mustSee])];
+  trip.exclude = [...new Set([...trip.exclude, ...draft.exclude])];
+  trip.members.forEach((member, index) => {
+    member.mustSee = [...new Set([...(member.mustSee ?? []), ...(draft.members[index]?.mustSee ?? [])])];
+  });
+  return trip;
+}
+
+/** The longest trip someone can preview before making an account, as with a single-city try. */
+/** Long enough to see a two- or three-city route before signing up (two nights a city). */
+export const PREVIEW_MAX_DAYS = 7;
+
+/**
+ * "See your three routes" before signing up: the same options a trip gets, for a draft that is not
+ * saved anywhere. Choosing one needs an account; the app keeps the draft and asks again after signup.
+ */
+export async function previewOptions(pool: PlanPool, draft: DraftTrip) {
+  const city = findCity(draft.cityId);
+  if (!city) throw new HttpError(400, 'draft.cityId is not a city Raahgir plans yet.');
+  if (draft.days > PREVIEW_MAX_DAYS) throw new HttpError(402, `Trying without an account plans up to ${PREVIEW_MAX_DAYS} days. Create a free account for more.`, 'signup_required');
+  const options = await pool.options(multiCityRequest(draft, city), routeCitiesOf(draft, CLASSIC_CIRCUIT), 'standard', Boolean(draft.cityIds?.length));
+  return { options: options.map((option) => ({ ...optionCard(option), map: itineraryMap(startHistory(option, nowIso()).versions[0]!) })) };
+}
+
 /** Runs the planner for a trip's chosen cities and keeps the three options until one is chosen. */
 export async function planOptions(db: Database, pool: PlanPool, principal: Principal, tripId: string, cityIds: string[] | undefined, ip: string) {
   requirePermission(principal, 'trips.write');
@@ -189,24 +225,29 @@ export async function planOptions(db: Database, pool: PlanPool, principal: Princ
   const draft = parseJson<DraftTrip | null>(row.draft_json, null);
   const city = draft && findCity(draft.cityId);
   if (!draft || !city) throw new HttpError(400, 'This trip has no saved details to plan from.');
-  const ids = cityIds ?? [draft.cityId, ...CLASSIC_CIRCUIT.filter((id) => id !== draft.cityId)];
+  const ids = cityIds ?? routeCitiesOf(draft, CLASSIC_CIRCUIT);
   for (const id of ids) if (!findCity(id)) throw new HttpError(400, `${id} is not a city Raahgir plans yet.`);
 
   checkTripLimits(entitlementOf(db, principal.workspace.id).plan, draft.days, draft.members.length, 'standard');
-  const { trip } = parsePlanRequest(planBodyOf(draft, 'standard'), city);
+  const trip = multiCityRequest(draft, city);
 
   const run = reservePlanRun(db, { workspaceId: principal.workspace.id, userId: principal.user.id, apiKeyId: principal.apiKeyId }, 'standard', row.id);
   const started = Date.now();
   let options: PacingOption[];
   try {
-    options = await pool.options(trip, ids, 'standard');
+    // Cities the family named are kept in every option; otherwise the options differ in how many they see.
+    options = await pool.options(trip, ids, 'standard', Boolean(cityIds?.length || draft.cityIds?.length));
   } catch (error) {
     refundPlanRun(db, run.id);
     throw error;
   }
   finishPlanRun(db, run.id, Date.now() - started);
   audit(db, { workspaceId: principal.workspace.id, userId: principal.user.id, action: 'trip.options', target: row.id, meta: { cities: ids, source: run.source }, ip });
-  return { optionsId: keep(principal, row.id, 'opt', options), options: options.map(optionCard) };
+  return {
+    optionsId: keep(principal, row.id, 'opt', options),
+    // Each option carries its map so the three routes can be drawn side by side before choosing.
+    options: options.map((option) => ({ ...optionCard(option), map: itineraryMap(startHistory(option, nowIso()).versions[0]!) })),
+  };
 }
 
 /** Makes the chosen option version 1 of the trip's itinerary. */
@@ -301,9 +342,23 @@ export function reorderItinerary(db: Database, principal: Principal, tripId: str
  * itinerary. Only first names and age bands leave the account, as with a single-city plan.
  * ======================================================================================== */
 
-export function sharedItinerary(db: Database, token: string) {
+function liveShareLink(db: Database, token: string) {
   const link = db.one<{ id: string; trip_id: string; expires_at: string | null }>('SELECT id, trip_id, expires_at FROM share_links WHERE token = ? AND revoked_at IS NULL', [token]);
   if (!link || (link.expires_at && link.expires_at <= nowIso())) throw new HttpError(404, 'This link has expired or was turned off by the person who shared it.');
+  return link;
+}
+
+/** The trip a share link opens, for live sharing on the trip day. */
+export function tripOfShareToken(db: Database, token: string): { tripId: string; memberKeys: Map<string, string> } {
+  const link = liveShareLink(db, token);
+  const trip = db.one<TripRow>('SELECT * FROM trips WHERE id = ?', [link.trip_id]);
+  if (!trip) throw new HttpError(404, 'This link is not available.');
+  const draft = parseJson<DraftTrip | null>(trip.draft_json, null);
+  return { tripId: trip.id, memberKeys: new Map((draft?.members ?? []).map((member) => [member.key, member.name])) };
+}
+
+export function sharedItinerary(db: Database, token: string) {
+  const link = liveShareLink(db, token);
   const trip = db.one<TripRow>('SELECT * FROM trips WHERE id = ?', [link.trip_id]);
   const history = trip ? loadHistory(db, trip.id) : { versions: [] };
   const current = history.versions[history.versions.length - 1];
@@ -323,8 +378,9 @@ export function sharedItinerary(db: Database, token: string) {
     note: current.note,
     plan: current.plan,
     summary: current.summary,
+    map: itineraryMap(current),
     notice: ESTIMATE_NOTICE,
-    travellers: draft.members.map((member) => ({ name: member.name, ageBand: member.ageBand })),
+    travellers: draft.members.map((member) => ({ key: member.key, name: member.name, ageBand: member.ageBand })),
     brand: branding ? { name: workspace.brand_name || workspace.name, color: workspace.brand_color, phone: workspace.support_phone } : null,
   };
 }

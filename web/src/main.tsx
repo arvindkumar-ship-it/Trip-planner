@@ -8,7 +8,8 @@ import './styles/layout.css';
 import './styles/pages.css';
 import './styles/raahgir.css';
 import './styles/saas.css';
-import './styles/heritage.css';
+import 'maplibre-gl/dist/maplibre-gl.css';
+import './styles/lookc.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

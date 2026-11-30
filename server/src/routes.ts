@@ -4,7 +4,7 @@ import { HttpError } from './http';
 import { exchangeCode, googleEnabled, startGoogleFlow } from './google';
 import { publicCatalog } from './plans';
 import { parsePlanRequest } from './requests';
-import { Reply, Router, SESSION_COOKIE, type Ctx } from './router';
+import { Reply, Router, SESSION_COOKIE, STREAMED, type Ctx } from './router';
 import { limits } from './security';
 import * as accounts from './services/accounts';
 import * as admin from './services/admin';
@@ -12,8 +12,11 @@ import * as billing from './services/billing';
 import * as platform from './services/platform';
 import * as itineraries from './services/itineraries';
 import * as trips from './services/trips';
+import * as geo from './services/geo';
+import * as live from './services/live';
+import { BUDGETS, sanitizeDraft } from './draft';
 import { listCities, nextQuestion } from './api';
-import { normalizeEmail } from './util';
+import { normalizeEmail, parseJson } from './util';
 import { VISITOR_COOKIE, geoOf, referrerHost, visitorOf } from './telemetry';
 import * as v from './validation';
 
@@ -85,6 +88,24 @@ const redirect = (to: string) => new Reply(302, '', 'text/plain; charset=utf-8',
 const role = (value: unknown, field: string) => v.oneOf(value, field, ['admin', 'planner', 'viewer'] as const);
 const depthOf = (value: unknown) => v.depth(value, 'depth');
 
+/** A phone's position report. The name shown is the traveller's from the trip, never one the phone makes up. */
+function positionOf(body: unknown, memberKeys: Map<string, string>): Omit<live.Position, 'at'> {
+  const json = v.object(body, 'body');
+  const memberKey = v.string(json.memberKey, 'memberKey', 80);
+  const name = memberKeys.get(memberKey);
+  if (!name) throw new HttpError(400, 'Choose who you are from the trip’s travellers.');
+  const point = geo.parsePoint(json, 'position');
+  return {
+    memberKey,
+    name,
+    lat: point.lat,
+    lng: point.lng,
+    accuracy: v.number(json.accuracy ?? 50, 'accuracy', 0, 100_000),
+    heading: json.heading === undefined || json.heading === null ? null : v.number(json.heading, 'heading', 0, 360),
+    speed: json.speed === undefined || json.speed === null ? null : v.number(json.speed, 'speed', 0, 100),
+  };
+}
+
 export function buildRouter(): Router {
   const r = new Router();
 
@@ -131,6 +152,89 @@ export function buildRouter(): Router {
   r.add('GET', '/api/share/:token/itinerary', 'public', (ctx) => {
     limits.sharedView.hit(`share:${ctx.ip}`);
     return itineraries.sharedItinerary(ctx.db, v.string(ctx.params.token, 'token', 64));
+  });
+
+  /* ---------------- Maps and live data (free outside services, labelled honestly) ---------------- */
+
+  r.add('POST', '/api/geo/route', 'optional', async (ctx) => {
+    limits.geo.hit(`geo:${ctx.ip}`, 'Too many map requests. Wait a few minutes.');
+    const json = v.object(await ctx.body(), 'body');
+    const points = v.list(json.points, 'points', 25, (entry, field) => geo.parsePoint(entry, field));
+    const profile = json.profile === undefined ? 'driving' : v.oneOf(json.profile, 'profile', ['driving', 'walking'] as const);
+    return geo.routeOf(ctx.db, points, profile);
+  });
+
+  r.add('GET', '/api/geo/weather', 'optional', (ctx) => {
+    limits.geo.hit(`geo:${ctx.ip}`, 'Too many map requests. Wait a few minutes.');
+    const q = ctx.url.searchParams;
+    const point = geo.parsePointText(`${q.get('lat')},${q.get('lng')}`, 'lat,lng');
+    const dates = (q.get('dates') ?? '').split(',').filter(Boolean).slice(0, 21).map((date) => v.date(date, 'dates'));
+    if (dates.length === 0) throw new HttpError(400, 'dates must list at least one date.');
+    const cityId = q.get('cityId') ?? undefined;
+    return geo.weatherOf(ctx.db, point, dates, cityId && findCity(cityId) ? cityId : undefined);
+  });
+
+  r.add('GET', '/api/geo/traffic', 'optional', (ctx) => {
+    limits.geo.hit(`geo:${ctx.ip}`, 'Too many map requests. Wait a few minutes.');
+    const q = ctx.url.searchParams;
+    const minutes = q.get('minutes');
+    return geo.trafficOf(
+      ctx.db,
+      geo.parsePointText(q.get('from'), 'from'),
+      geo.parsePointText(q.get('to'), 'to'),
+      v.date(q.get('date') ?? geo.todayInIndia(), 'date'),
+      v.integer(Number(q.get('hour') ?? 12), 'hour', 0, 23),
+      minutes === null ? undefined : v.integer(Number(minutes), 'minutes', 0, 24 * 60),
+      q.get('cityId') ?? undefined,
+    );
+  });
+
+  r.add('GET', '/api/photos', 'optional', async (ctx) => {
+    limits.geo.hit(`geo:${ctx.ip}`, 'Too many photo requests. Wait a few minutes.');
+    const ids = (ctx.url.searchParams.get('ids') ?? '').split(',').filter(Boolean).slice(0, 40);
+    const width = v.integer(Number(ctx.url.searchParams.get('w') ?? 1200), 'w', 200, 2000);
+    return new Reply(200, { photos: await geo.photosOf(ctx.db, ids, width) }, 'application/json; charset=utf-8', { 'Cache-Control': 'public, max-age=86400' });
+  });
+
+  r.add('GET', '/api/hotels', 'optional', (ctx) => {
+    limits.geo.hit(`geo:${ctx.ip}`, 'Too many hotel searches. Wait a few minutes.');
+    const q = ctx.url.searchParams;
+    const checkin = v.date(q.get('checkin'), 'checkin');
+    const checkout = v.date(q.get('checkout'), 'checkout');
+    if (checkout <= checkin) throw new HttpError(400, 'checkout must be after checkin.');
+    return geo.hotelsOf(ctx.db, v.string(q.get('cityId'), 'cityId', 40), checkin, checkout, v.integer(Number(q.get('adults') ?? 2), 'adults', 1, 12), v.oneOf(q.get('budget') ?? 'comfortable', 'budget', BUDGETS));
+  });
+
+  r.add('GET', '/api/crowd/:placeId', 'optional', (ctx) => {
+    limits.geo.hit(`geo:${ctx.ip}`, 'Too many requests. Wait a few minutes.');
+    return geo.crowdOf(ctx.db, v.string(ctx.params.placeId, 'placeId', 60), v.date(ctx.url.searchParams.get('date') ?? geo.todayInIndia(), 'date'));
+  });
+
+  /** "See your three routes" before signing up. Nothing is saved. */
+  r.add('POST', '/api/try/options', 'optional', async (ctx) => {
+    limits.previewOptions.hit(`preview:${ctx.ip}`, 'You have previewed a few trips already. Create a free account to keep planning and save your trips.');
+    const json = v.object(await ctx.body(), 'body');
+    return itineraries.previewOptions(ctx.app.pool, sanitizeDraft(json.draft));
+  });
+
+  /* Live trip day through a share link: a family member's phone needs no account. */
+  const sharedTrip = (ctx: Ctx) => {
+    limits.sharedView.hit(`share:${ctx.ip}`);
+    return itineraries.tripOfShareToken(ctx.db, v.string(ctx.params.token, 'token', 64));
+  };
+  r.add('GET', '/api/share/:token/live', 'public', (ctx) => live.status(sharedTrip(ctx).tripId));
+  r.add('GET', '/api/share/:token/live/stream', 'public', (ctx) => {
+    live.stream(sharedTrip(ctx).tripId, ctx.res);
+    return STREAMED;
+  });
+  r.add('POST', '/api/share/:token/live', 'public', async (ctx) => {
+    limits.live.hit(`live:${ctx.ip}`, 'Your phone is sending its position too often.');
+    const { tripId, memberKeys } = sharedTrip(ctx);
+    return live.report(tripId, positionOf(await ctx.body(), memberKeys));
+  });
+  r.add('POST', '/api/share/:token/live/leave', 'public', async (ctx) => {
+    const { tripId } = sharedTrip(ctx);
+    return live.leave(tripId, v.string(v.object(await ctx.body(), 'body').memberKey, 'memberKey', 80));
   });
 
   /* ---------------- Auth ---------------- */
@@ -535,6 +639,24 @@ export function buildRouter(): Router {
   r.add('POST', '/api/trips/:id/itinerary/restore', 'user', async (ctx) => {
     const json = v.object(await ctx.body(), 'body');
     return new Reply(201, itineraries.restoreItinerary(ctx.db, ctx.who, ctx.params.id!, v.integer(json.version, 'version', 1, 100_000), ctx.ip));
+  });
+
+  /* Live trip day for the trip's own account: the owner turns sharing on and off. */
+  r.add('GET', '/api/trips/:id/live', 'user', (ctx) => live.status(trips.loadTrip(ctx.db, ctx.who, ctx.params.id!).id));
+  r.add('POST', '/api/trips/:id/live/start', 'user', (ctx) => {
+    const trip = trips.loadTrip(ctx.db, ctx.who, ctx.params.id!);
+    return live.start(trip.id, ctx.who.user.id);
+  });
+  r.add('POST', '/api/trips/:id/live/stop', 'user', (ctx) => live.stop(trips.loadTrip(ctx.db, ctx.who, ctx.params.id!).id));
+  r.add('GET', '/api/trips/:id/live/stream', 'user', (ctx) => {
+    live.stream(trips.loadTrip(ctx.db, ctx.who, ctx.params.id!).id, ctx.res);
+    return STREAMED;
+  });
+  r.add('POST', '/api/trips/:id/live', 'user', async (ctx) => {
+    limits.live.hit(`live:${ctx.who.user.id}`, 'Your phone is sending its position too often.');
+    const trip = trips.loadTrip(ctx.db, ctx.who, ctx.params.id!);
+    const draft = parseJson<{ members?: Array<{ key: string; name: string }> } | null>(trip.draft_json, null);
+    return live.report(trip.id, positionOf(await ctx.body(), new Map((draft?.members ?? []).map((member) => [member.key, member.name]))));
   });
 
   r.add('GET', '/api/trips/:id/itinerary.ics', 'user', (ctx) =>

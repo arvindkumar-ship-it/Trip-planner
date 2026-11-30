@@ -5,23 +5,126 @@ import { dislikedTags, likedTags, type DraftMember, type DraftTrip } from './dra
  * Types shared with the server's JSON
  * ---------------------------------------------------------------------------------------- */
 
+export interface PlaceGuide {
+  summary: string;
+  famousFor: string;
+  dontMiss: string[];
+  bestTime: string;
+  wear?: string;
+  eat?: string[];
+  familyNote?: string;
+}
+
 export interface PlaceCard {
   id: string;
   name: string;
   area: string;
+  lat: number;
+  lng: number;
   category: Category;
   tags: Tag[];
   description: string;
   ticketInr: number;
   stepFree: boolean;
   hours: string[];
+  /** Minutes after midnight. */
+  windows: Array<{ open: number; close: number }>;
+  /** 0 = Sunday. */
+  closedOn: number[];
+  visitMinutes: number;
+  effort: number;
+  outdoor: number;
+  /** Typical crowd 0..1 for each hour 0..23: a typical day, not a live count. */
+  crowd: number[];
+  popularity: number;
+  trust: 'verified' | 'curated';
+  guide: PlaceGuide | null;
+  photoFile: string | null;
+  nearbyFood?: Array<{ id: string; name: string; km: number; pureVeg: boolean }>;
 }
 
 export interface CitySummary {
   id: string;
   name: string;
-  defaultBase: { name: string };
+  defaultBase: { name: string; lat: number; lng: number };
   places: PlaceCard[];
+}
+
+/* ---- Maps and live data from free outside services; every answer says where it came from ---- */
+
+export interface RoadRoute {
+  coordinates: Array<[number, number]>;
+  km: number;
+  minutes: number;
+  basis: 'road' | 'straight';
+  source: 'osrm' | 'openrouteservice' | 'none';
+}
+
+export interface TrafficEstimate {
+  minutes: number;
+  delayMinutes: number;
+  basis: 'live' | 'typical';
+  source: string;
+  note: string;
+}
+
+export interface DayWeather {
+  date: string;
+  maxC: number;
+  minC: number;
+  rainChance: number;
+  summary: string;
+  basis: 'forecast' | 'typical';
+}
+
+export interface WeatherAnswer {
+  days: DayWeather[];
+  source: string;
+  attribution: string | null;
+}
+
+export interface PlacePhoto {
+  placeId: string;
+  url: string;
+  width: number;
+  height: number;
+  page: string;
+  author: string;
+  license: string;
+  chosen: boolean;
+}
+
+export interface HotelAnswer {
+  basis: 'live' | 'estimated';
+  source: string;
+  nights: number;
+  rooms: number;
+  nightlyInr: [number, number];
+  offers: Array<{ id: string; name: string; stars: number | null; lat: number | null; lng: number | null; address: string | null; totalInr: number | null; perNightInr: number | null; refundable: boolean | null; photo: string | null }>;
+  note: string;
+}
+
+export interface LivePosition {
+  memberKey: string;
+  name: string;
+  lat: number;
+  lng: number;
+  accuracy: number;
+  heading: number | null;
+  speed: number | null;
+  at: string;
+}
+
+export interface LiveStatus {
+  live: boolean;
+  until: string | null;
+  positions: LivePosition[];
+}
+
+export interface Traveller {
+  key: string;
+  name: string;
+  ageBand: string;
 }
 
 export interface Question {
@@ -242,6 +345,8 @@ export interface ItineraryOption {
   bestFor: string;
   tradeOffs: string[];
   issues: Array<{ severity: 'block' | 'warn'; message: string }>;
+  /** The option's own map, so the three routes can be drawn before choosing. */
+  map: ItineraryMapData;
 }
 
 export interface ItineraryImpact {
@@ -268,6 +373,15 @@ export interface LatLng {
   lng: number;
 }
 
+export interface MapSplit {
+  memberIds: string[];
+  names: string[];
+  activity: string;
+  placeId?: string;
+  at?: LatLng & { name: string };
+  why: string;
+}
+
 export interface MapStop extends LatLng {
   id: string;
   name: string;
@@ -275,6 +389,8 @@ export interface MapStop extends LatLng {
   start: string;
   end: string;
   travelMinutes: number;
+  category?: Category;
+  split?: MapSplit;
 }
 
 export interface MapSegment {
@@ -303,6 +419,7 @@ export interface MapPinData extends LatLng {
 }
 
 export interface ItineraryMapData {
+  members: Array<{ id: string; name: string }>;
   pins: MapPinData[];
   days: MapDayData[];
   basis: 'estimated';
@@ -329,6 +446,22 @@ export interface ItineraryDetail {
   map: ItineraryMapData;
   notice: string;
   versions: Array<{ version: number; source: string; note: string; createdAt: string; createdBy: string; summary: ItinerarySummary }>;
+  travellers: Traveller[];
+  origin: string | null;
+  budget: Budget | null;
+}
+
+export type Budget = 'simple' | 'comfortable' | 'luxury';
+
+export interface SharedItinerary {
+  title: string;
+  route: Array<{ cityId: string; cityName: string; nights: number }>;
+  note: string;
+  summary: ItinerarySummary;
+  map: ItineraryMapData;
+  notice: string;
+  travellers: Traveller[];
+  brand: { name: string; color: string | null; phone: string | null } | null;
 }
 
 export interface ItineraryPreview {
@@ -477,6 +610,29 @@ export const api = {
   saveTraveller: (member: DraftMember, relation: string | null, id?: string) =>
     id ? put<SavedTraveller>(`/api/travellers/${id}`, { member, relation }) : post<SavedTraveller>('/api/travellers', { member, relation }),
   deleteTraveller: (id: string) => del(`/api/travellers/${id}`),
+
+  /* Maps, photos, weather, traffic, hotels: free services, each answer labelled with its basis */
+  route: (points: LatLng[], profile: 'driving' | 'walking' = 'driving') => post<RoadRoute>('/api/geo/route', { points, profile }),
+  weather: (point: LatLng, dates: string[], cityId?: string) =>
+    get<WeatherAnswer>(`/api/geo/weather?lat=${point.lat}&lng=${point.lng}&dates=${dates.join(',')}${cityId ? `&cityId=${encodeURIComponent(cityId)}` : ''}`),
+  traffic: (from: LatLng, to: LatLng, date: string, hour: number, minutes?: number, cityId?: string) =>
+    get<TrafficEstimate>(
+      `/api/geo/traffic?from=${from.lat},${from.lng}&to=${to.lat},${to.lng}&date=${date}&hour=${hour}${minutes === undefined ? '' : `&minutes=${minutes}`}${cityId ? `&cityId=${encodeURIComponent(cityId)}` : ''}`,
+    ),
+  photos: (ids: string[], width = 1200) => get<{ photos: PlacePhoto[] }>(`/api/photos?ids=${ids.map(encodeURIComponent).join(',')}&w=${width}`),
+  hotels: (cityId: string, checkin: string, checkout: string, adults: number, budget: Budget) =>
+    get<HotelAnswer>(`/api/hotels?cityId=${encodeURIComponent(cityId)}&checkin=${checkin}&checkout=${checkout}&adults=${adults}&budget=${budget}`),
+  /** The three routes for a draft that is not saved yet (no account needed). */
+  tryOptions: (draft: DraftTrip) => post<{ options: ItineraryOption[] }>('/api/try/options', { draft }),
+  sharedItinerary: (token: string) => get<SharedItinerary>(`/api/share/${encodeURIComponent(token)}/itinerary`),
+
+  /* Live trip day */
+  liveStatus: (tripId: string) => get<LiveStatus>(`/api/trips/${tripId}/live`),
+  liveStart: (tripId: string) => post<LiveStatus>(`/api/trips/${tripId}/live/start`),
+  liveStop: (tripId: string) => post<LiveStatus>(`/api/trips/${tripId}/live/stop`),
+  liveReport: (tripId: string, position: { memberKey: string; lat: number; lng: number; accuracy: number; heading: number | null; speed: number | null }) => post(`/api/trips/${tripId}/live`, position),
+  sharedLiveStatus: (token: string) => get<LiveStatus>(`/api/share/${encodeURIComponent(token)}/live`),
+  sharedLiveReport: (token: string, position: { memberKey: string; lat: number; lng: number; accuracy: number; heading: number | null; speed: number | null }) => post(`/api/share/${encodeURIComponent(token)}/live`, position),
 
   /* Page views for the operator's traffic view. Failure is silent: analytics must never break the app. */
   track: (path: string, referrer: string) => post('/api/track', { path, referrer }).catch(() => undefined),

@@ -42,19 +42,26 @@ const SECURITY_HEADERS: Record<string, string> = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
   'X-Frame-Options': 'DENY',
-  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(self)',
   'Cross-Origin-Opener-Policy': 'same-origin',
 };
 
-/** The page CSP: own scripts plus Razorpay Checkout, nothing inline. */
+/**
+ * The page CSP: own scripts plus Razorpay Checkout, nothing inline. The map (MapLibre) runs its
+ * tile workers from blob: URLs and loads tiles, glyphs and terrain from OpenFreeMap and Mapterhorn;
+ * place photos come from Wikimedia Commons; type from Google Fonts.
+ */
+const MAP_HOSTS = 'https://tiles.openfreemap.org https://tiles.mapterhorn.com https://s3.amazonaws.com';
 export const PAGE_CSP = [
   "default-src 'self'",
   "script-src 'self' https://checkout.razorpay.com",
+  "worker-src 'self' blob:",
+  "child-src blob:",
   "frame-src https://api.razorpay.com https://checkout.razorpay.com",
-  "connect-src 'self' https://lumberjack.razorpay.com",
-  "img-src 'self' data:",
-  "style-src 'self' 'unsafe-inline'",
-  "font-src 'self' data:",
+  `connect-src 'self' https://lumberjack.razorpay.com ${MAP_HOSTS}`,
+  `img-src 'self' data: blob: https://upload.wikimedia.org https://commons.wikimedia.org ${MAP_HOSTS}`,
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' data: https://fonts.gstatic.com",
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",

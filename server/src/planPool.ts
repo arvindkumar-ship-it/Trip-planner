@@ -35,8 +35,8 @@ export class PlanPool {
   }
 
   /** The Relaxed, Balanced and Fast options for a route of cities. */
-  options(trip: TripRequest, cityIds: string[], depth: Depth): Promise<PacingOption[]> {
-    return this.submit({ kind: 'options', trip, cityIds, depth });
+  options(trip: TripRequest, cityIds: string[], depth: Depth, keepAll = false): Promise<PacingOption[]> {
+    return this.submit({ kind: 'options', trip, cityIds, depth, keepAll });
   }
 
   /** Alternatives for a change the traveller asked for. The history is read, never changed. */

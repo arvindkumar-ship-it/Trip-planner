@@ -30,6 +30,11 @@ export interface DraftTrip {
   exclude: string[];
   depth: Depth;
   members: DraftMember[];
+  /** Where the family starts from, as typed ("Delhi"). */
+  origin?: string;
+  budget?: 'simple' | 'comfortable' | 'luxury';
+  /** Cities in the order the family would like them; absent lets Raahgir choose from the must-sees. */
+  cityIds?: string[];
 }
 
 const PRESETS: Record<AgeBand, Omit<DraftMember, 'key' | 'name' | 'ageBand' | 'feelings' | 'comparisons'>> = {

@@ -53,3 +53,10 @@ describe('pacing options', () => {
     assert.doesNotMatch(JSON.stringify(options.map((option) => [option.tradeOffs, option.bestFor, option.budget.excludes])), /live|real-time|guaranteed|verified/i);
   });
 });
+
+describe('cities the family named', () => {
+  it('are in every option when the trip is long enough for them', () => {
+    const named = planPacingOptions(trip({ days: 5, mustSee: [] }), ['jaipur', 'pushkar-ajmer'], 'standard', { keepAll: true });
+    for (const option of named) assert.deepEqual(option.route.map((base) => base.cityId), ['jaipur', 'pushkar-ajmer'], option.pace);
+  });
+});

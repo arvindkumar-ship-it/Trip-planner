@@ -193,7 +193,7 @@ function dayContexts(city: City, request: TripRequest, places: Map<string, Place
 function shortlist(city: City, request: TripRequest): string[] {
   const excluded = new Set(request.exclude);
   const appeal = (place: Place) =>
-    request.members.reduce((sum, member) => sum + interest(member.taste, place), 0) / Math.max(1, request.members.length);
+    request.members.reduce((sum, member) => sum + interest(member.taste, place), 0) / Math.max(1, request.members.length) + 0.5 * (place.popularity ?? 0);
   const ranked = city.places.filter((place) => !excluded.has(place.id)).sort((a, b) => appeal(b) - appeal(a));
 
   const sights = ranked.filter((place) => place.category !== 'food').slice(0, SHORTLIST.sights);

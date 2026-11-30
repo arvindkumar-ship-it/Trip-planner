@@ -25,6 +25,9 @@ const TIRED_SHARE = 0.3;
 const TIREDNESS_PENALTY = 5;
 const STILL_FULL_PENALTY = 3;
 
+/** Extra enjoyment, at full length and energy, of a landmark (popularity 1) over an ordinary stop. */
+export const LANDMARK_BONUS = 3;
+
 const HEAT_COMFORT_C = 28;
 const HEAT_SCALE_C = 8;
 
@@ -66,7 +69,7 @@ export function visitUtility(member: Member, place: Place, conditions: VisitCond
   const energyShare = conditions.energy / energyCapacity(member);
   const durationFit = Math.sqrt(Math.min(1, conditions.minutes / place.visit.typical));
   const fatigue = clamp(energyShare / (TIRED_SHARE + 0.05), 0.3, 1);
-  const enjoyment = 10 * interest(member.taste, place) * durationFit * fatigue;
+  const enjoyment = (10 * interest(member.taste, place) + LANDMARK_BONUS * (place.popularity ?? 0)) * durationFit * fatigue;
 
   const crowdPenalty = 3 * conditions.crowd * (1 - member.crowdTolerance);
   const heatPenalty = 4 * heatStress(member, place.outdoor, conditions.temperatureC);

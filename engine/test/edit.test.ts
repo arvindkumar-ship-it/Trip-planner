@@ -49,7 +49,7 @@ describe('reordering a day', () => {
   it('previews the new day and its impact, and changes nothing', () => {
     assert.deepEqual(proposal.day.items.map((item) => (item.kind === 'rest' ? '~rest' : item.placeId)), order);
     assert.equal(proposal.baseVersion, 1);
-    assert.ok(proposal.impact.lines.some((line) => /travel time/.test(line)) && proposal.impact.lines.some((line) => /Tiredness/.test(line)));
+    assert.ok(proposal.impact.lines.some((line) => /travel time/i.test(line)) && proposal.impact.lines.some((line) => /Tiredness/.test(line)));
     assert.equal(proposal.impact.removedStops.length + proposal.impact.addedStops.length, 0, 'a reorder never adds or drops a stop');
     assert.equal(JSON.stringify(history), snapshot);
   });

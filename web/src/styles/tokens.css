@@ -1,97 +1,47 @@
 /*
- * Design tokens: an Udaipur palace in white marble.
+ * Design tokens: Look C, "Lake Palace".
  *
- * The page is lime-washed marble, warm white rather than paper yellow. Ornament
- * is one fine line of antique gold, as in the inlay and jaali of the City
- * Palace. One royal colour, Mewar maroon, marks the single most important
- * action on a screen. Everything else is ink on white. Traveller and category
- * colours stay, softened to quiet washes, because they carry meaning.
+ * A calm mist ground and white paper, one ink (deep indigo, the lake at dusk) and
+ * one metal (brass) for fine rules, ornaments and the 3px double frames. Libre
+ * Caslon Display carries titles and roman day numerals, Libre Caslon Text italic
+ * the quiet asides, Manrope everything you read and press. Corners stay crisp.
+ * Traveller colours remain soft washes because they carry meaning on the map.
  */
-
-@font-face {
-  font-family: 'Cardo';
-  src: url('/fonts/Cardo-Regular.woff') format('woff');
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: 'Cardo';
-  src: url('/fonts/Cardo-Italic.woff') format('woff');
-  font-weight: 400;
-  font-style: italic;
-  font-display: swap;
-}
-@font-face {
-  font-family: 'Cardo';
-  src: url('/fonts/Cardo-Bold.woff') format('woff');
-  font-weight: 700;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: 'Crimson Text';
-  src: url('/fonts/CrimsonText-Regular.woff') format('woff');
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: 'Crimson Text';
-  src: url('/fonts/CrimsonText-Italic.woff') format('woff');
-  font-weight: 400;
-  font-style: italic;
-  font-display: swap;
-}
-@font-face {
-  font-family: 'Crimson Text';
-  src: url('/fonts/CrimsonText-SemiBold.woff') format('woff');
-  font-weight: 500 650;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: 'Crimson Text';
-  src: url('/fonts/CrimsonText-Bold.woff') format('woff');
-  font-weight: 651 900;
-  font-style: normal;
-  font-display: swap;
-}
 
 :root {
   /* Ink, gold and the one royal colour */
-  --ink: #2a2420;
-  --hirmichi: #7b2433;       /* Mewar maroon: primary actions and emphasis */
-  --hirmichi-deep: #5f1a27;
-  --sindoor: #9a3a3f;
-  --peori: #b8924f;
-  --gold: #a88446;           /* antique gold: hairlines and small ornaments */
-  --gold-light: #d8c596;
-  --gold-deep: #7d6130;
-  --lapis: #3d5578;          /* lake blue, for links and information */
-  --indigo: #2f3b52;
+  --ink: #17223B;
+  --hirmichi: #17223B;       /* indigo ink: primary actions and emphasis */
+  --hirmichi-deep: #0E1628;
+  --sindoor: #8A4A3C;
+  --peori: #A88A55;
+  --gold: #A88A55;           /* brass: hairlines and small ornaments */
+  --gold-light: #CDBB92;
+  --gold-deep: #8A6E3C;
+  --lapis: #2F4A6E;          /* lake blue, for links and information */
+  --indigo: #17223B;
   --malachite: #4d6b57;
   --lotus: #a0596a;
   --turquoise: #47706f;
-  --madder: #7b2433;
+  --madder: #17223B;
 
   /* Marble */
-  --background: #faf7f1;
+  --background: #F3F4F0;
   --surface: #ffffff;
-  --surface-secondary: #f5f0e6;
-  --surface-muted: #ece5d7;
-  --text-primary: #2a2420;
-  --text-secondary: #5e554c;
-  --text-muted: #73695f;
-  --border-subtle: #ebe4d7;
-  --border-strong: #d6c9b2;
+  --surface-secondary: #F8F7F3;
+  --surface-muted: #ECEBE4;
+  --text-primary: #17223B;
+  --text-secondary: #5E6577;
+  --text-muted: #6C7180;
+  --border-subtle: #E3E0D6;
+  --border-strong: #E4D9BF;
 
-  /* Accent: maroon. White text on it is 11:1; focus is gold-deep. */
-  --accent-primary: #7b2433;
-  --accent-hover: #5f1a27;
-  --accent-soft: #f5e9ea;
-  --accent-ink: #7b2433;
-  --focus-ring: #7d6130;
+  /* Accent: indigo ink. Mist text on it is 14:1; focus is brass-deep. */
+  --accent-primary: #17223B;
+  --accent-hover: #0E1628;
+  --accent-soft: #EEF0F4;
+  --accent-ink: #17223B;
+  --focus-ring: #8A6E3C;
 
   /* Quiet washes behind dark text */
   --blush: #f6ecee;
@@ -105,15 +55,15 @@
   --coral: #f6e9e5;
 
   /* Semantic states */
-  --success: #3f6a52;
+  --success: #3E6B53;
   --success-soft: var(--sage);
   --warning: #7a5a1c;
   --warning-soft: var(--butter);
-  --error: #7b2433;
+  --error: #8A3B33;
   --error-soft: var(--coral);
-  --info: #3d5578;
+  --info: #2F4A6E;
   --info-soft: var(--powder-blue);
-  --split: #3d4a74;
+  --split: #2F4A6E;
   --split-soft: var(--lavender);
 
   /* Traveller identity: one soft wash and one ink each, assigned in order */
@@ -130,18 +80,19 @@
   --member-ink-5: #2f6766;
   --member-ink-6: #8a4a2a;
 
-  /* Typography: Cardo for titles, Crimson Text for reading */
-  --font-display: 'Cardo', 'Crimson Text', Georgia, 'Times New Roman', serif;
-  --font-sans: 'Crimson Text', 'Cardo', Georgia, 'Nirmala UI', 'Noto Serif Devanagari', serif;
+  /* Typography: Libre Caslon Display for titles, Libre Caslon Text italic for asides, Manrope for the interface */
+  --font-display: 'Libre Caslon Display', 'Libre Caslon Text', Georgia, 'Times New Roman', serif;
+  --font-italic: 'Libre Caslon Text', Georgia, serif;
+  --font-sans: 'Manrope', system-ui, -apple-system, 'Segoe UI', 'Nirmala UI', sans-serif;
   --font-hindi: 'Nirmala UI', 'Noto Serif Devanagari', 'Mangal', 'Kohinoor Devanagari', serif;
-  --text-title: 38px;
+  --text-title: 40px;
   --text-section: 26px;
-  --text-card: 19px;
-  --text-body: 17px;
-  --text-label: 16px;
-  --text-meta: 15px;
+  --text-card: 20px;
+  --text-body: 15px;
+  --text-label: 14px;
+  --text-meta: 13px;
   --leading-tight: 1.2;
-  --leading-body: 1.5;
+  --leading-body: 1.55;
 
   /* Spacing, 4 px base */
   --space-1: 4px;
@@ -154,14 +105,14 @@
   --space-8: 64px;
 
   /* Shape: cut marble, crisp corners; only arches curve */
-  --radius-sm: 3px;
-  --radius-md: 4px;
-  --radius-lg: 4px;
-  --radius-xl: 6px;
-  --shadow-soft: 0 1px 2px rgba(60, 44, 28, 0.05), 0 12px 32px -20px rgba(60, 44, 28, 0.28);
+  --radius-sm: 0;
+  --radius-md: 0;
+  --radius-lg: 0;
+  --radius-xl: 0;
+  --shadow-soft: 0 1px 0 #E3E0D6;
 
   /* Inlay: one fine gold line set just inside the edge */
-  --jadwal: inset 0 0 0 5px var(--surface), inset 0 0 0 6px rgba(168, 132, 70, 0.4);
+  --jadwal: inset 0 0 0 1px #CDBB92, inset 0 0 0 2px #FFFFFF, inset 0 0 0 3px #CDBB92;
 
   /* Controls */
   --control-height: 42px;
@@ -172,7 +123,23 @@
   --duration-fast: 150ms;
   --duration: 220ms;
 
-  --content-width: 1120px;
+  --content-width: 1180px;
+
+  /* Look C names, used by lookc.css */
+  --c-mist: #F3F4F0;
+  --c-paper: #FFFFFF;
+  --c-ink: #17223B;
+  --c-brass: #A88A55;
+  --c-brass-deep: #8A6E3C;
+  --c-frame: #CDBB92;
+  --c-rule: #E4D9BF;
+  --c-line: #E3E0D6;
+  --c-dot: #DAD3C2;
+  --c-muted: #6C7180;
+  --c-quiet: #5E6577;
+  --c-faint: #8A8F9C;
+  --c-green: #3E6B53;
+  --c-route: #17223B;
 }
 
 @media (prefers-reduced-motion: reduce) {

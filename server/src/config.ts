@@ -46,6 +46,32 @@ export const config = {
     keySecret: env.RAZORPAY_KEY_SECRET ?? '',
     webhookSecret: env.RAZORPAY_WEBHOOK_SECRET ?? '',
   },
+  /**
+   * Free outside services for maps and live data. Every one has a free default or is off until a key is set;
+   * without them the app falls back to its own estimates and says so ("typical", not "live").
+   */
+  geo: {
+    /** OSRM for car routes. The public demo is for light use; self-host OSRM with the Geofabrik India extract for real traffic. */
+    routingUrl: (env.ROUTING_URL ?? 'https://router.project-osrm.org').replace(/\/$/, ''),
+    /** OSRM with the foot profile, for walks inside a fort or between stops. */
+    walkingUrl: (env.ROUTING_FOOT_URL ?? 'https://routing.openstreetmap.de/routed-foot').replace(/\/$/, ''),
+    /** openrouteservice: 2,000 free directions a day. Used instead of OSRM when a key is set. */
+    orsKey: env.ORS_API_KEY ?? '',
+    orsUrl: (env.ORS_BASE_URL ?? 'https://api.openrouteservice.org').replace(/\/$/, ''),
+    /** open-meteo (free, non-commercial, 16-day forecast) or metno (MET Norway: free for commercial use with attribution). */
+    weather: (env.WEATHER_PROVIDER === 'metno' ? 'metno' : 'open-meteo') as 'metno' | 'open-meteo',
+    /** Live traffic, used only on the day of travel. Without a key the app uses a typical city traffic curve. */
+    olaMapsKey: env.OLA_MAPS_API_KEY ?? '',
+    tomtomKey: env.TOMTOM_API_KEY ?? '',
+    /** LiteAPI hotel prices (free sandbox key). Without it the app shows an estimated nightly range. */
+    liteApiKey: env.LITEAPI_KEY ?? '',
+    /** BestTime.app live crowd forecasts for the top places. Off without a key; the app uses typical crowd curves. */
+    bestTimeKey: env.BESTTIME_API_KEY_PRIVATE ?? '',
+    /** Sent to Wikimedia, MET Norway and OSM services, which ask every client to identify itself. */
+    userAgent: env.RAAHGIR_USER_AGENT ?? 'Raahgir/1.0 (https://github.com/arvindkumar-ship-it/Trip-planner)',
+    /** Turn every outside call off (tests, offline development). */
+    offline: env.RAAHGIR_OFFLINE === '1' || env.NODE_ENV === 'test',
+  },
   /** Print outgoing mail (verification, resets, invites) to the console as well as the outbox table. */
   logMail: env.RAAHGIR_LOG_MAIL !== '0' && !production,
 };

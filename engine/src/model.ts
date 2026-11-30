@@ -72,6 +72,11 @@ export interface Place {
   description: string;
   /** Absent means unverified: the entry is curated by hand but not checked against a source. */
   verification?: Verification;
+  /**
+   * How much a first-time visitor would regret missing this place, 0..1 (Amber Fort is 1).
+   * It keeps the landmarks in a plan for a family that has not said what it likes yet.
+   */
+  popularity?: number;
 }
 
 /**

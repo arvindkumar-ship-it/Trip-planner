@@ -8,6 +8,7 @@ import { Button, Field, MemberChip, Notice, Segmented } from '../../components/u
 import { CATEGORY_LABELS, formatDate } from '../../labels';
 import { Planner } from '../Planner';
 import { ItineraryTab } from './ItineraryTab';
+import { JourneyTab } from '../../journey/JourneyTab';
 import { PlanView } from '../PlanView';
 import { TripTile } from './Dashboard';
 
@@ -144,7 +145,7 @@ export function NewTrip() {
  * A saved trip: plan, history, sharing, feedback
  * ======================================================================================== */
 
-type Tab = 'plan' | 'route' | 'history' | 'share' | 'feedback';
+type Tab = 'journey' | 'plan' | 'route' | 'history' | 'share' | 'feedback';
 
 export function TripPage({ id }: { id: string }) {
   const session = useSignedIn();
@@ -153,7 +154,7 @@ export function TripPage({ id }: { id: string }) {
   const [version, setVersion] = useState<number | undefined>(undefined);
   const detail = useLoad<TripDetail>(() => api.trip(id, version), [id, version, session.workspace.id]);
   const cities = useLoad<CitySummary[]>(api.cities);
-  const [tab, setTab] = useState<Tab>((search.get('tab') as Tab) || 'plan');
+  const [tab, setTab] = useState<Tab>((search.get('tab') as Tab) || 'journey');
   const [editing, setEditing] = useState(false);
   const [planning, setPlanning] = useState<'standard' | 'deep' | null>(null);
   const [planError, setPlanError] = useState<{ message: string; code?: string } | null>(() => {
@@ -205,6 +206,36 @@ export function TripPage({ id }: { id: string }) {
   const viewingOld = data.version !== null && latest && data.version !== latest.version;
   const planDraft = data.planDraft ?? data.draft;
 
+  const sections: Array<[Tab, string]> = [
+    ['journey', 'Journey'],
+    ['route', 'Edit days'],
+    ['plan', 'Single-city plan'],
+    ['history', `History (${data.versions.length})`],
+    ['share', `Share${data.shareLinks.length ? ` (${data.shareLinks.length})` : ''}`],
+    ['feedback', 'After the trip'],
+  ];
+
+  if (tab === 'journey') {
+    return (
+      <div className="page page--journey">
+        <JourneyTab
+          tripId={id}
+          draft={data.draft}
+          canEdit={canEdit}
+          nav={
+            <span className="c-modes__more">
+              {sections.slice(1).map(([key, label]) => (
+                <button key={key} type="button" onClick={() => setTab(key)}>
+                  {label}
+                </button>
+              ))}
+            </span>
+          }
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="page">
       <header className="app-heading app-heading--trip">
@@ -246,15 +277,7 @@ export function TripPage({ id }: { id: string }) {
       ) : null}
 
       <div className="tabs" role="tablist" aria-label="Trip sections">
-        {(
-          [
-            ['plan', 'Plan'],
-            ['route', 'Route and map'],
-            ['history', `History (${data.versions.length})`],
-            ['share', `Share${data.shareLinks.length ? ` (${data.shareLinks.length})` : ''}`],
-            ['feedback', 'After the trip'],
-          ] as Array<[Tab, string]>
-        ).map(([key, label]) => (
+        {sections.map(([key, label]) => (
           <button key={key} type="button" role="tab" aria-selected={tab === key} className="tabs__tab" onClick={() => setTab(key)}>
             {label}
           </button>

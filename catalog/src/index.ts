@@ -14,6 +14,7 @@ import { ranthambore } from './ranthambore';
 import { shekhawati } from './shekhawati';
 import { udaipur } from './udaipur';
 
+export { GUIDES, guideOf, PHOTO_FILES, POPULARITY, type PlaceGuide } from './guides';
 export { DIRECT_ROADS, driveText, intercityLeg, type IntercityLeg } from './intercity';
 export {
   CLASSIC_CIRCUIT,
@@ -24,7 +25,7 @@ export {
   type PacingOption,
 } from './options';
 export { commitEdit, previewReorder, type EditProposal } from './edit';
-export { itineraryMap, type ItineraryMap, type LatLng, type MapDay, type MapPin, type MapSegment, type MapStop } from './map';
+export { itineraryMap, type ItineraryMap, type LatLng, type MapDay, type MapPin, type MapSegment, type MapSplit, type MapStop } from './map';
 export {
   approveReplan,
   impactOf,

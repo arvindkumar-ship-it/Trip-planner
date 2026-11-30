@@ -1,5 +1,5 @@
 import { TAGS, type AgeBand, type Comparison, type Depth, type Mobility, type Pace, type Tag } from '@raahgir/engine';
-import { allPlaces, findCity } from '@raahgir/catalog';
+import { allPlaces, cities, findCity } from '@raahgir/catalog';
 import { HttpError } from './http';
 import * as v from './validation';
 
@@ -37,10 +37,20 @@ export interface DraftTrip {
   exclude: string[];
   depth: Depth;
   members: DraftMember[];
+  /** Where the family starts from ("Delhi", "Jaipur Junction"), as typed. Absent in older trips. */
+  origin?: string;
+  /** How the family likes to spend: it decides which hotels are suggested. Absent in older trips. */
+  budget?: Budget;
+  /** Cities the family picked, in the order they would like to see them. Absent means the start city first, then the cities of their must-sees, then the classic circuit. */
+  cityIds?: string[];
 }
 
+export type Budget = 'simple' | 'comfortable' | 'luxury';
+export const BUDGETS: readonly Budget[] = ['simple', 'comfortable', 'luxury'];
+
 const MAX_MEMBERS = 12;
-const MAX_DAYS = 5;
+/** A multi-city journey needs room: two nights in each city (catalog route rules). The workspace's plan may allow fewer. */
+const MAX_DAYS = 10;
 
 export function sanitizeMember(value: unknown, field: string): DraftMember {
   const json = v.object(value, field);
@@ -73,9 +83,15 @@ export function sanitizeDraft(value: unknown): DraftTrip {
   const json = v.object(value, 'draft');
   const city = findCity(v.string(json.cityId, 'draft.cityId', 40));
   if (!city) throw new HttpError(400, 'draft.cityId is not a city Raahgir plans yet.');
+  // Must-sees may be in any city: a multi-city trip plans each one in its own city.
   const placeId = (entry: unknown, field: string) => {
     const id = v.string(entry, field, 60);
-    if (!city.places.some((place) => place.id === id)) throw new HttpError(400, `${field} is not a place in ${city.name}.`);
+    if (!allPlaces.has(id)) throw new HttpError(400, `${field} is not a place Raahgir knows.`);
+    return id;
+  };
+  const cityId = (entry: unknown, field: string) => {
+    const id = v.string(entry, field, 40);
+    if (!findCity(id)) throw new HttpError(400, `${field} is not a city Raahgir plans yet.`);
     return id;
   };
   const members = v.list(json.members, 'draft.members', MAX_MEMBERS, (entry, field): DraftMember => ({
@@ -97,21 +113,35 @@ export function sanitizeDraft(value: unknown): DraftTrip {
     exclude: v.list(json.exclude, 'draft.exclude', 20, placeId),
     depth: v.depth(json.depth, 'draft.depth'),
     members,
+    ...(json.origin === undefined || json.origin === '' ? {} : { origin: v.string(json.origin, 'draft.origin', 80) }),
+    ...(json.budget === undefined ? {} : { budget: v.oneOf(json.budget, 'draft.budget', BUDGETS) }),
+    ...(json.cityIds === undefined ? {} : { cityIds: [...new Set(v.list(json.cityIds, 'draft.cityIds', 8, cityId))] }),
   };
+}
+
+/** The cities a trip's options are planned over, in order: see DraftTrip.cityIds. */
+export function routeCitiesOf(draft: DraftTrip, circuit: readonly string[]): string[] {
+  if (draft.cityIds && draft.cityIds.length > 0) return draft.cityIds;
+  const mustSeeCities = [...draft.mustSee, ...draft.members.flatMap((member) => member.mustSee ?? [])]
+    .map((id) => cities.find((city) => city.places.some((place) => place.id === id))?.id)
+    .filter((id): id is string => Boolean(id));
+  return [...new Set([draft.cityId, ...mustSeeCities, ...circuit])];
 }
 
 const tagsFelt = (member: DraftMember, feeling: TagFeeling) => (Object.keys(member.feelings) as Tag[]).filter((tag) => member.feelings[tag] === feeling);
 
 /** The engine request body for a draft, in exactly the shape POST /api/plans accepts. */
 export function planBodyOf(draft: DraftTrip, depth: Depth) {
+  const here = new Set(findCity(draft.cityId)?.places.map((place) => place.id) ?? []);
+  const inCity = (ids: string[]) => ids.filter((id) => here.has(id));
   return {
     cityId: draft.cityId,
     startDate: draft.startDate,
     days: draft.days,
     dayStart: draft.dayStart,
     dayEnd: draft.dayEnd,
-    mustSee: draft.mustSee,
-    exclude: draft.exclude,
+    mustSee: inCity(draft.mustSee),
+    exclude: inCity(draft.exclude),
     depth,
     members: draft.members.map((member) => ({
       name: member.name,
@@ -124,7 +154,7 @@ export function planBodyOf(draft: DraftTrip, depth: Depth) {
       vegetarian: member.vegetarian,
       heatTolerance: member.heatTolerance,
       crowdTolerance: member.crowdTolerance,
-      mustSee: member.mustSee ?? [],
+      mustSee: inCity(member.mustSee ?? []),
     })),
   };
 }

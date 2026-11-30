@@ -397,6 +397,16 @@ const MIGRATIONS: string[] = [
   DROP TABLE itinerary_versions;
   ALTER TABLE itinerary_versions_next RENAME TO itinerary_versions;
   `,
+  `
+  -- Answers from free outside services (road routes, weather, photos, hotels), kept so each question is asked once.
+  -- Nothing personal is stored here: keys are coordinates, dates and place ids.
+  CREATE TABLE geo_cache (
+    key TEXT PRIMARY KEY,
+    value_json TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
+  );
+  CREATE INDEX geo_cache_expires ON geo_cache(expires_at);
+  `,
 ];
 
 function migrate(db: Database) {

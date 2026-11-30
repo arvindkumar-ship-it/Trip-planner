@@ -91,4 +91,9 @@ export const limits = {
   apiKey: new RateLimiter(60, 60_000),
   sharedView: new RateLimiter(120, 60_000),
   track: new RateLimiter(240, 60_000),
+  /** Maps, weather, photos and hotels: generous for one family, a wall for a scraper. */
+  geo: new RateLimiter(300, 10 * 60_000),
+  /** A phone reports its position every few seconds at most. */
+  live: new RateLimiter(60, 60_000),
+  previewOptions: new RateLimiter(8, 60 * 60_000),
 };

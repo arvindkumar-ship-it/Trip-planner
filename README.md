@@ -88,6 +88,31 @@ Raahgir is a full SaaS around the planning engine:
 - **CSRF:** every browser write needs the `x-raahgir-csrf: 1` header (cross-site pages cannot add it without CORS, and none is sent) and a matching `Origin`. Applies to sign-in too.
 - **Headers:** CSP (own scripts plus Razorpay Checkout), `X-Frame-Options: DENY`, `nosniff`, HSTS in production.
 
+## The journey (Look C, "Lake Palace")
+
+The app opens on the journey flow:
+
+1. **Start** (`/`): one bar (from, dates, who, budget) and six "feel" photo tiles.
+2. **Places** (`/plan/places`): photo cards, landmarks first. Hover opens a detail card (why it is
+   famous, what not to miss, best time, what to wear, what to eat nearby, how it suits each person,
+   open now, ticket, weather). "Choosing for" picks a must-see for everyone or for one person.
+3. **Three routes** (`/plan/routes`): Relaxed, Balanced and Fast, each on a real map with the road
+   between cities. Anyone can preview; choosing one saves the trip (signup carries the choice over).
+4. **The trip** (`/app/trips/:id`): days in roman numerals, the day's itinerary and a framed MapLibre
+   map with the real road route, photo pins, the hotel and the station pickup. "A change?" replans
+   only when asked, and nothing changes until an alternative is approved.
+   **Visit in 3D** replays the day on a tilted map with buildings and terrain, the family moving
+   along the roads and splitting where the plan splits, with a lane for each person.
+   **Live** turns on location sharing for the day (owner only); every phone on the trip or its share
+   link (`/s/:token`) shows everyone on the map, the next stop, the drive time and when to leave.
+
+Free services behind it (all optional, see `.env.example`): OpenFreeMap tiles and Mapterhorn terrain
+(no key), OSRM or openrouteservice for roads, Open-Meteo or MET Norway for weather, Ola Maps or
+TomTom for live traffic on the day, Wikimedia Commons for photos (credited on every page), LiteAPI
+for hotel prices and BestTime for crowds. Without a key each falls back to Raahgir's own estimate,
+and the label on the figure says so. Answers are cached in the `geo_cache` table. Live positions are
+kept in memory only and forgotten when sharing stops or at midnight (India time).
+
 ## Project layout
 
 ```

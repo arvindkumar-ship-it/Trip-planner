@@ -11,15 +11,9 @@ import { Avatar, Badge } from './kit';
 export function Logo({ size = 34 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" className="logo-mark">
-      <circle cx="16" cy="16" r="15.2" fill="#e6c36f" stroke="#86611d" strokeWidth="0.8" />
-      <circle cx="16" cy="16" r="13" fill="#9b2f1f" />
-      <circle cx="16" cy="16" r="11.6" fill="none" stroke="#e6c36f" strokeWidth="0.5" strokeDasharray="0.6 1.4" />
-      <path d="M7.5 19.5 C11 19.5 11 11 16 11 S21 19.5 24.5 19.5" fill="none" stroke="#fbf3e2" strokeWidth="1.8" strokeLinecap="round" strokeDasharray="0.1 3.2" />
-      <path d="M7.5 19.5 C12 19.5 13 16 16 16 S20 19.5 24.5 19.5" fill="none" stroke="#e6c36f" strokeWidth="1.8" strokeLinecap="round" />
-      <circle cx="7.5" cy="19.5" r="2.1" fill="#fbf3e2" />
-      <circle cx="24.5" cy="19.5" r="2.1" fill="#fbf3e2" />
-      <circle cx="16" cy="11" r="1.6" fill="#d9a12b" />
-      <path d="M16 3.2 l1.2 1.6 -1.2 1.6 -1.2 -1.6z" fill="#e6c36f" />
+      <rect x="0.5" y="0.5" width="31" height="31" fill="#17223B" />
+      <rect x="2.5" y="2.5" width="27" height="27" fill="none" stroke="#A88A55" strokeWidth="0.6" />
+      <path d="M16 6l2 4.9 5-2.1-2.1 5 4.9 2.2-4.9 2 2.1 5-5-2.1L16 26l-2-4.9-5 2.1 2.1-5L6.2 16l4.9-2.2-2.1-5 5 2.1z" fill="none" stroke="#CDBB92" strokeWidth="0.9" />
     </svg>
   );
 }
