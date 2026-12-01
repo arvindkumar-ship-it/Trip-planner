@@ -3,7 +3,7 @@ import type { CitySummary, PlaceCard } from '../api';
 import type { DraftTrip } from '../draft';
 import { Link, navigate, useDocumentTitle } from '../router';
 import { Framed, JourneyHeader, PhotoCredits, Star } from './Chrome';
-import { readDraft, writeDraft } from './flow';
+import { markComposed, readDraft, writeDraft } from './flow';
 import { isLandmark, memberInk, nameList, useCities, usePhotos } from './lib';
 import { PlaceDetails, PlaceSheet } from './PlaceDetails';
 
@@ -198,7 +198,14 @@ export function Places() {
               </>
             )}
           </p>
-          <button type="button" className="c-button" onClick={() => navigate('/plan/routes')}>
+          <button
+            type="button"
+            className="c-button"
+            onClick={() => {
+              markComposed(draft);
+              navigate('/plan/routes');
+            }}
+          >
             See three routes
           </button>
         </div>

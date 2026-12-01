@@ -92,6 +92,34 @@ export const writeDraft = saveDraft;
 
 /** After signup, the app finishes what the anonymous visitor started: this is the pace they chose. */
 export const PENDING_PACE_KEY = 'raahgir.compose.pace';
+
+/**
+ * Routes are planned only for a trip the visitor composed in this tab (Start, then Places). Opening
+ * /plan/routes from a pasted link or an old tab must not plan, or save, whatever draft happens to be
+ * left in this browser.
+ */
+const COMPOSED_KEY = 'raahgir.compose.ready';
+export function markComposed(draft: DraftTrip): void {
+  try {
+    sessionStorage.setItem(COMPOSED_KEY, JSON.stringify(draft));
+  } catch {
+    // Without session storage the routes page sends the visitor back to the start.
+  }
+}
+export function isComposed(draft: DraftTrip): boolean {
+  try {
+    return sessionStorage.getItem(COMPOSED_KEY) === JSON.stringify(draft);
+  } catch {
+    return false;
+  }
+}
+export function clearComposed(): void {
+  try {
+    sessionStorage.removeItem(COMPOSED_KEY);
+  } catch {
+    // Nothing to clear.
+  }
+}
 /** A pace chosen before signup is honoured only for a little while, and only once. */
 const PENDING_PACE_MS = 2 * 60 * 60 * 1000;
 

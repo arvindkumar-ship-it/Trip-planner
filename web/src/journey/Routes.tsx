@@ -6,7 +6,7 @@ import { Link, navigate, useDocumentTitle } from '../router';
 import { useSession } from '../session';
 import { MapView, type MapLine, type MapMarker } from '../components/MapView';
 import { Basis, JourneyHeader, Ornament, PhotoCredits } from './Chrome';
-import { readDraft, rememberPendingPace } from './flow';
+import { clearComposed, isComposed, readDraft, rememberPendingPace } from './flow';
 import { daysFor } from './Start';
 import { useDayLimits } from './limits';
 import { useWake } from '../lib/wake';
@@ -304,6 +304,11 @@ export function RoutesPage() {
   const signedIn = state.status === 'signed-in';
   const { cities, error: citiesError } = useCities();
   const draft = useMemo(readDraft, []);
+  // Only a trip composed in this tab is planned; a pasted link goes back to the start instead.
+  const composed = useMemo(() => isComposed(draft), [draft]);
+  useEffect(() => {
+    if (!composed) navigate('/', { replace: true });
+  }, [composed]);
   const limits = useDayLimits();
   const [options, setOptions] = useState<ItineraryOption[] | null>(null);
   const [optionsId, setOptionsId] = useState<string | null>(null);
@@ -313,7 +318,7 @@ export function RoutesPage() {
 
   useEffect(() => {
     // Wait until we know whether the visitor is signed in: that decides between a preview and a saved trip.
-    if (state.status === 'loading') return;
+    if (state.status === 'loading' || !composed) return;
     let live = true;
     const fail = (failure: unknown) => live && setError({ message: (failure as Error).message, code: failure instanceof ApiError ? failure.code : undefined });
     composeOnce(draft, signedIn).then((answer) => {
@@ -329,7 +334,7 @@ export function RoutesPage() {
     return () => {
       live = false;
     };
-  }, [state.status, signedIn, draft]);
+  }, [state.status, signedIn, draft, composed]);
 
   const choose = async (pace: Pace) => {
     if (!session) {
@@ -344,6 +349,7 @@ export function RoutesPage() {
       await api.startItinerary(tripId, optionsId, pace);
       sessionStorage.removeItem(COMPOSE_TRIP_KEY);
       composing.clear();
+      clearComposed();
       navigate(`/app/trips/${tripId}`);
     } catch (failure) {
       setError({ message: (failure as Error).message, code: failure instanceof ApiError ? failure.code : undefined });
