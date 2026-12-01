@@ -123,7 +123,7 @@ export function Privacy() {
 
 export function Terms() {
   return (
-    <LegalPage title="Terms" updated="26 November 2026">
+    <LegalPage title="Terms" updated="1 December 2026">
       <p>By using Raahgir you agree to these terms.</p>
       <h2>The plan is advice</h2>
       <p>
@@ -136,6 +136,15 @@ export function Terms() {
       <p>Plans are prepaid for the period shown at checkout and do not renew automatically. Prices are in INR and include GST. If a plan run fails on our side its credit is returned automatically.</p>
       <h2>Fair use</h2>
       <p>Do not scrape, resell plans in bulk without an Agency plan, or attempt to break the service. We may suspend workspaces that do.</p>
+      <h2>Ownership</h2>
+      <p>
+        Raahgir, its name and logo, its design, text, maps and software are owned by Arvind Kumar and protected by the Copyright Act, 1957 and other laws of
+        India. Your trips and the details you enter stay yours.
+      </p>
+      <p>
+        You may not copy, reproduce, modify, reverse engineer, decompile or republish any part of the service, its design or its code, or build a copy of it,
+        without written permission. Doing so may lead to legal action and to your account being closed.
+      </p>
     </LegalPage>
   );
 }
