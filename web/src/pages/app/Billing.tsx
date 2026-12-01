@@ -52,6 +52,12 @@ function openRazorpay(order: Order): Promise<RazorpayResponse> {
   });
 }
 
+/**
+ * Paid plans are not on sale yet. Checkout stays wired (demo or Razorpay) so it can be switched back on
+ * by setting this to false; while it is true, any purchase stops before an order is made.
+ */
+const PLANS_PAUSED = true;
+
 export function Billing() {
   useDocumentTitle('Plan & billing');
   const session = useSignedIn();
@@ -60,6 +66,7 @@ export function Billing() {
   const info = useLoad<BillingInfo>(api.billing, [session.workspace.id]);
   const [demoOrder, setDemoOrder] = useState<Order | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const [pausedNote, setPausedNote] = useState(false);
   const { busy, error, run } = useAction();
 
   if (info.state.status === 'loading') return <Loading />;
@@ -75,6 +82,12 @@ export function Billing() {
 
   const buy = (product: string) =>
     void run(async () => {
+      if (PLANS_PAUSED) {
+        // A quiet note at the top of the page, not an error: bring it into view.
+        setPausedNote(true);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
       const order = await api.createOrder(product);
       if (order.gateway === 'demo') {
         setDemoOrder(order);
@@ -98,11 +111,12 @@ export function Billing() {
       </header>
 
       {search.get('welcome') === 'agency' ? <Notice tone="success">Your agency workspace is ready. Choose the Agency plan to add your team, your brand and API access.</Notice> : null}
-      {billing.payments === 'demo' ? (
+      {billing.payments === 'demo' && !PLANS_PAUSED ? (
         <Notice tone="info">
           Demo payments are on (no Razorpay keys on this server). Checkout completes without money moving, so you can try every plan. Set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET to take real payments.
         </Notice>
       ) : null}
+      {pausedNote ? <Notice tone="info">Paid plans are not open yet. Everything on your current plan keeps working, so you can go on planning trips as usual.</Notice> : null}
       {done ? <Notice tone="success">{done}</Notice> : null}
       {error ? <Notice tone="error">{error}</Notice> : null}
 

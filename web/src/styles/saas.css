@@ -1185,9 +1185,22 @@ textarea.input,
   border: 1px solid var(--rg-border);
   font-weight: 550;
 }
+.todo__item a {
+  color: var(--c-ink, #17223b);
+  text-decoration: none;
+  font-weight: 500;
+}
+.todo__item a:hover {
+  color: var(--c-brass-deep, #76592b);
+}
+.todo__item a:focus-visible {
+  outline: 2px solid var(--c-brass, #a88a55);
+  outline-offset: 3px;
+}
+/* Done: the step stays as it was written; only its circle fills in brass with a check. */
 .todo__item--done {
-  color: var(--text-secondary);
-  text-decoration: line-through;
+  color: var(--c-ink, #17223b);
+  font-weight: 500;
 }
 .todo__mark {
   display: grid;
@@ -1201,8 +1214,17 @@ textarea.input,
   color: var(--success);
 }
 .todo__item--done .todo__mark {
-  background: var(--sage);
-  border-color: var(--sage);
+  background: var(--c-brass, #a88a55);
+  border-color: var(--c-brass, #a88a55);
+}
+.todo__item--done .todo__mark::after {
+  content: '';
+  width: 5px;
+  height: 10px;
+  margin-top: -2px;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
 }
 
 .toolbar {

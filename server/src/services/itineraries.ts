@@ -246,7 +246,7 @@ export async function previewOptions(pool: PlanPool, draft: DraftTrip) {
   const city = findCity(draft.cityId);
   if (!city) throw new HttpError(400, 'draft.cityId is not a city Raahgir plans yet.');
   if (draft.days > PREVIEW_MAX_DAYS) throw new HttpError(402, `Trying without an account plans up to ${PREVIEW_MAX_DAYS} days. Create a free account for more.`, 'signup_required');
-  const options = await pool.options(multiCityRequest(draft, city), routeCitiesOf(draft, CLASSIC_CIRCUIT), 'standard', Boolean(draft.cityIds?.length));
+  const options = await pool.options(multiCityRequest(draft, city), routeCitiesOf(draft, CLASSIC_CIRCUIT), 'standard', Boolean(draft.cityIds?.length), true);
   return { options: options.map((option) => ({ ...optionCard(option, draft.budget), map: itineraryMap(startHistory(option, nowIso()).versions[0]!) })) };
 }
 
