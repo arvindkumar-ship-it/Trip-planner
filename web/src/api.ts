@@ -414,6 +414,18 @@ export interface MapDayData {
   segments: MapSegment[];
   assessment: DayAssessment | null;
   editable: boolean;
+  /** Part of the group on a route of its own: they leave after one stop and meet the others at a later one. */
+  branch?: MapBranch;
+}
+
+export interface MapBranch {
+  memberIds: string[];
+  names: string[];
+  leaveStopId: string;
+  rejoinStopId: string;
+  stops: Array<LatLng & { id: string; name: string; start: string; end: string }>;
+  arriveAtRejoin: string;
+  why: string;
 }
 
 export interface MapPinData extends LatLng {

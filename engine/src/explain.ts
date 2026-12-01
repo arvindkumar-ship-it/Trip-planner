@@ -1,8 +1,8 @@
 import { temperatureC } from './environment';
 import { MEAL_WINDOW } from './experience';
-import type { DayEvaluation, Split, VisitOutcome } from './groupDay';
+import type { Branch, DayEvaluation, Split, VisitOutcome } from './groupDay';
 import type { City, Member, Place } from './model';
-import type { PlanDay, PlanRest, PlanSplit, PlanVisit } from './plan';
+import type { PlanBranch, PlanDay, PlanRest, PlanSplit, PlanVisit } from './plan';
 import type { DayRobustness } from './robustness';
 import { interest, topTags } from './taste';
 import { WEEKDAY_NAMES, toClock } from './time';
@@ -36,6 +36,7 @@ export function describeDay(evaluation: DayEvaluation, robustness: DayRobustness
     date: context.date,
     weekday: WEEKDAY_NAMES[new Date(`${context.date}T00:00:00Z`).getUTCDay()]!,
     items,
+    ...(evaluation.branch ? { branch: describeBranch(evaluation, evaluation.branch, context) } : {}),
     leaveAt: toClock(context.dayStart),
     returnAt: toClock(evaluation.schedule.returnAt),
     travelMinutes: evaluation.schedule.travelTotal,
@@ -126,6 +127,26 @@ function describeSplit(split: Split, place: Place, outcome: VisitOutcome, contex
   };
 
   return { memberIds: split.memberIds, activity, placeId: other?.id, why: `${why[split.reason]} Everyone regroups at the exit.` };
+}
+
+function describeBranch(evaluation: DayEvaluation, branch: Branch, context: ExplainContext): PlanBranch {
+  const stops = evaluation.schedule.stops;
+  const placeOf = (index: number) => context.places.get((stops[index]!.stop as { placeId: string }).placeId)!;
+  const leavers = context.members.filter((member) => branch.memberIds.includes(member.id));
+  const names = joinNames(leavers.map((member) => member.name));
+  const own = branch.stops.map((stop) => context.places.get(stop.placeId)!);
+  const skipped = stops.flatMap((scheduled, index) => (index > branch.leaveIndex && index < branch.rejoinIndex && scheduled.status === 'ok' && scheduled.stop.kind === 'place' ? [scheduled.stop.placeId] : []));
+  const liked = own.filter((place) => leavers.some((member) => interest(member.taste, place) >= FAN_THRESHOLD)).map((place) => place.name);
+  return {
+    memberIds: branch.memberIds,
+    leaveAfter: placeOf(branch.leaveIndex).id,
+    rejoinAt: placeOf(branch.rejoinIndex).id,
+    skipped,
+    stops: branch.stops.map((stop) => ({ placeId: stop.placeId, name: context.places.get(stop.placeId)!.name, start: toClock(stop.start), end: toClock(stop.end), travelMinutes: stop.travelIn })),
+    arriveAtRejoin: toClock(branch.arriveAtRejoin),
+    travelToRejoin: branch.travelToRejoin,
+    why: `${names} would enjoy ${joinNames((liked.length > 0 ? liked : own.map((place) => place.name)))} more than the stops in between, so they take a cab there and meet everyone at ${placeOf(branch.rejoinIndex).name}.`,
+  };
 }
 
 function joinNames(names: string[]): string {

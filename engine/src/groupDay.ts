@@ -1,4 +1,5 @@
 import { crowdAt, temperatureC, travelMinutes } from './environment';
+import { interest } from './taste';
 import {
   COMFORTABLE_STOPS,
   MEAL_GAP_MINUTES,
@@ -74,6 +75,32 @@ export interface MemberDay {
   missedLunch: boolean;
 }
 
+/** One place on a subgroup's own route, with its times. */
+export interface BranchStop {
+  placeId: string;
+  /** Minutes by cab to get here. */
+  travelIn: number;
+  arrive: number;
+  start: number;
+  end: number;
+}
+
+/**
+ * Part of the family takes its own route for a while: after the stop at `leaveIndex` they go by cab
+ * to places of their own, while the others carry on with the day's route, and everyone meets again
+ * at the stop at `rejoinIndex`. Indexes point into the day's schedule.
+ */
+export interface Branch {
+  memberIds: string[];
+  leaveIndex: number;
+  rejoinIndex: number;
+  stops: BranchStop[];
+  /** When the subgroup reaches the meeting stop. */
+  arriveAtRejoin: number;
+  /** Minutes by cab from the last own place to the meeting stop. */
+  travelToRejoin: number;
+}
+
 export interface DayEvaluation {
   schedule: DaySchedule;
   outcomes: VisitOutcome[];
@@ -83,6 +110,8 @@ export interface DayEvaluation {
   visitedPlaceIds: string[];
   /** Places a subgroup visits during a split. */
   sideTripPlaceIds: string[];
+  /** A subgroup's own route for part of the day, when one makes the day better. */
+  branch?: Branch;
 }
 
 export interface DayContext extends ScheduleContext {
@@ -106,9 +135,10 @@ interface MemberState {
 
 type SlotConditions = Omit<VisitConditions, 'energy' | 'recentlyAte'>;
 
-export function evaluateDay(route: Stop[], context: DayContext): DayEvaluation {
+export function evaluateDay(route: Stop[], context: DayContext, branch?: Branch): DayEvaluation {
   const schedule = simulateDay(route, context);
   const { members } = context;
+  const onBranch = (member: Member) => Boolean(branch?.memberIds.includes(member.id));
   const state = new Map<string, MemberState>(
     members.map((member) => [
       member.id,
@@ -119,9 +149,13 @@ export function evaluateDay(route: Stop[], context: DayContext): DayEvaluation {
   const sideTrips = new Set<string>();
   let chosenSplits = 0;
 
-  for (const scheduled of schedule.stops) {
+  for (const [index, scheduled] of schedule.stops.entries()) {
     if (scheduled.status !== 'ok') continue;
-    for (const member of members) {
+    // Members on their own route skip the stops in between, and reach the meeting stop by cab.
+    const away = (member: Member) => Boolean(branch) && onBranch(member) && index > branch!.leaveIndex && index < branch!.rejoinIndex;
+    const present = members.filter((member) => !away(member));
+    for (const member of present) {
+      if (branch && onBranch(member) && index === branch.rejoinIndex) continue;
       const s = state.get(member.id)!;
       s.energy = energyAfterTravel(s.energy, scheduled.travelIn);
     }
@@ -131,17 +165,19 @@ export function evaluateDay(route: Stop[], context: DayContext): DayEvaluation {
     const inMealWindow = scheduled.start >= MEAL_WINDOW.from && scheduled.start <= MEAL_WINDOW.to;
 
     if (scheduled.stop.kind === 'rest') {
-      for (const member of members) {
+      for (const member of present) {
         const s = state.get(member.id)!;
         s.energy = energyAfterRest(member, s.energy, minutes);
       }
-      outcomes.push({ scheduled, temperatureC: temperature, crowd: 0, utilities: Object.fromEntries(members.map((m) => [m.id, 0])) });
+      outcomes.push({ scheduled, temperatureC: temperature, crowd: 0, utilities: Object.fromEntries(present.map((m) => [m.id, 0])) });
       continue;
     }
 
     const place = context.places.get(scheduled.stop.placeId)!;
     const slot: SlotConditions = { minutes, temperatureC: temperature, crowd: crowdAt(place, scheduled.start), inMealWindow };
-    const conditionsFor = (member: Member, crowd = slot.crowd, slotMinutes = minutes): VisitConditions => {
+    // A subgroup that reaches the meeting stop late sees less of it.
+    const lateBy = (member: Member) => (branch && onBranch(member) && index === branch.rejoinIndex ? Math.max(0, branch.arriveAtRejoin - scheduled.start) : 0);
+    const conditionsFor = (member: Member, crowd = slot.crowd, slotMinutes = minutes - lateBy(member)): VisitConditions => {
       const s = state.get(member.id)!;
       return { ...slot, crowd, minutes: slotMinutes, energy: s.energy, recentlyAte: scheduled.start - s.lastMealEnd < MEAL_GAP_MINUTES };
     };
@@ -161,12 +197,13 @@ export function evaluateDay(route: Stop[], context: DayContext): DayEvaluation {
     };
     const splitGain = (member: Member, alternative: Alternative) =>
       sideUtility(member, alternative) - mainUtility(member) + savedEnergyValue(member, energyAfter(member), energyAfter(member, alternative));
-    const split = chooseSplit(place, scheduled, context, splitGain, energyShare, chosenSplits < MAX_CHOSEN_SPLITS_PER_DAY);
+    const branchHere = Boolean(branch) && index >= branch!.leaveIndex && index <= branch!.rejoinIndex;
+    const split = branchHere ? undefined : chooseSplit(place, scheduled, { ...context, members: present }, splitGain, energyShare, chosenSplits < MAX_CHOSEN_SPLITS_PER_DAY);
     if (split && split.reason !== 'access') chosenSplits++;
     if (split?.alternative.kind === 'place') sideTrips.add(split.alternative.placeId);
 
     const utilities: Record<string, number> = {};
-    for (const member of members) {
+    for (const member of present) {
       const s = state.get(member.id)!;
       const alternative = split?.memberIds.includes(member.id) ? split.alternative : undefined;
       const utility = alternative ? sideUtility(member, alternative) : mainUtility(member);
@@ -190,6 +227,34 @@ export function evaluateDay(route: Stop[], context: DayContext): DayEvaluation {
     }
 
     outcomes.push({ scheduled, temperatureC: temperature, crowd: slot.crowd, utilities, split });
+
+    // Leaving after this stop: the subgroup's own places, counted for them alone.
+    if (branch && index === branch.leaveIndex) {
+      for (const member of members.filter(onBranch)) {
+        const s = state.get(member.id)!;
+        for (const own of branch.stops) {
+          const other = context.places.get(own.placeId)!;
+          s.energy = energyAfterTravel(s.energy, own.travelIn);
+          const ownMinutes = own.end - own.start;
+          const ownTemperature = temperatureC(context.city, context.month, own.start + ownMinutes / 2);
+          const ownMeal = own.start >= MEAL_WINDOW.from && own.start <= MEAL_WINDOW.to;
+          const utility = visitUtility(member, other, {
+            minutes: ownMinutes,
+            temperatureC: ownTemperature,
+            crowd: crowdAt(other, own.start),
+            inMealWindow: ownMeal,
+            energy: s.energy,
+            recentlyAte: own.start - s.lastMealEnd < MEAL_GAP_MINUTES,
+          });
+          s.score += utility;
+          s.energy = energyAfterVisit(member, other, ownMinutes, ownTemperature, s.energy);
+          s.stops++;
+          if (other.meal) ate(s, own.end, ownMeal);
+          s.lowestShare = Math.min(s.lowestShare, s.energy / energyCapacity(member));
+        }
+        s.energy = energyAfterTravel(s.energy, branch.travelToRejoin);
+      }
+    }
   }
 
   const skipped = schedule.stops.filter((stop) => stop.status !== 'ok').length;
@@ -217,7 +282,8 @@ export function evaluateDay(route: Stop[], context: DayContext): DayEvaluation {
     members: memberDays,
     welfare: welfare(memberDays),
     visitedPlaceIds: outcomes.flatMap(({ scheduled }) => (scheduled.stop.kind === 'place' ? [scheduled.stop.placeId] : [])),
-    sideTripPlaceIds: [...sideTrips],
+    sideTripPlaceIds: [...sideTrips, ...(branch ? branch.stops.map((own) => own.placeId) : [])],
+    ...(branch ? { branch } : {}),
   };
 }
 
@@ -349,4 +415,127 @@ function reasonFor(
   const temperature = temperatureC(context.city, context.month, (scheduled.start + scheduled.end) / 2);
   if (place.outdoor >= 0.6 && temperature >= 32) return 'heat';
   return 'interest';
+}
+
+// ---- a subgroup's own route ---------------------------------------------------
+
+/** A subgroup's own route must make the day better than this, in welfare, to be planned. */
+const BRANCH_MIN_GAIN = 3;
+/** At most this many stops of the day are left out by the subgroup. */
+const BRANCH_MAX_SKIPPED = 3;
+/** The subgroup may reach the meeting stop this many minutes after the others. */
+const BRANCH_LATE_MINUTES = 15;
+/** Places considered for a subgroup's route, best first, and how many may follow the first. */
+const BRANCH_POOL = 6;
+const BRANCH_SECOND = 3;
+
+/**
+ * Looks for the best moment for part of the family to take a route of its own: after one stop they
+ * go by cab to one or two places that suit them better than the stops the others go on to, and
+ * everyone meets again at a later stop of the day. Each candidate is timed (cab legs, opening
+ * hours) and judged by the same day evaluation as everything else, with family rules on both
+ * sides; it is kept only if the whole day, for everyone, comes out better.
+ */
+export function bestBranch(route: Stop[], context: DayContext, base: DayEvaluation): DayEvaluation {
+  const { members } = context;
+  if (members.length < 2) return base;
+  const stops = base.schedule.stops;
+  const placeIndexes = stops.flatMap((scheduled, index) => (scheduled.status === 'ok' && scheduled.stop.kind === 'place' ? [index] : []));
+  if (placeIndexes.length < 3) return base;
+  const onRoute = new Set(placeIndexes.map((index) => (stops[index]!.stop as { placeId: string }).placeId));
+  const pool = [...context.places.values()].filter(
+    (place) => place.category !== 'food' && !place.meal && !onRoute.has(place.id) && !context.usedPlaceIds.has(place.id) && !place.closedOn.includes(context.weekday),
+  );
+  const outcomeAt = new Map(base.outcomes.map((outcome) => [stops.indexOf(outcome.scheduled), outcome]));
+  let best = base;
+
+  for (let a = 0; a < placeIndexes.length; a++) {
+    for (let b = a + 2; b < placeIndexes.length && b - a - 1 <= BRANCH_MAX_SKIPPED; b++) {
+      const leaveIndex = placeIndexes[a]!;
+      const rejoinIndex = placeIndexes[b]!;
+      const leave = stops[leaveIndex]!;
+      const rejoin = stops[rejoinIndex]!;
+      const from = context.places.get((leave.stop as { placeId: string }).placeId)!;
+      const to = context.places.get((rejoin.stop as { placeId: string }).placeId)!;
+      const skippedIndexes = stops.map((_, index) => index).filter((index) => index > leaveIndex && index < rejoinIndex && stops[index]!.status === 'ok');
+      const skippedPlaces = skippedIndexes.flatMap((index) => (stops[index]!.stop.kind === 'place' ? [context.places.get((stops[index]!.stop as { placeId: string }).placeId)!] : []));
+      // What each member gets from the stops they would leave out, as the plan stands.
+      const givenUp = (member: Member) => skippedIndexes.reduce((sum, index) => sum + (outcomeAt.get(index)?.utilities[member.id] ?? 0), 0);
+      const skippedInterest = (member: Member) => (skippedPlaces.length === 0 ? 0 : skippedPlaces.reduce((sum, place) => sum + interest(member.taste, place), 0) / skippedPlaces.length);
+
+      const ranked = pool
+        .map((place) => ({ place, pull: Math.max(...members.map((member) => interest(member.taste, place) - skippedInterest(member))) }))
+        .filter(({ pull }) => pull > 0.05)
+        .sort((x, y) => y.pull - x.pull)
+        .slice(0, BRANCH_POOL)
+        .map(({ place }) => place);
+
+      const sequences: Place[][] = [];
+      ranked.forEach((first, at) => {
+        sequences.push([first]);
+        for (const second of ranked.slice(0, BRANCH_SECOND)) if (second !== first && at < BRANCH_SECOND) sequences.push([first, second]);
+      });
+
+      for (const sequence of sequences) {
+        const timed = timeBranch(from, to, sequence, leave.end, rejoin.start + BRANCH_LATE_MINUTES, context);
+        if (!timed) continue;
+        // Rough gain per member, before the full check: their own places against the stops they give up.
+        const estimate = (member: Member) =>
+          timed.stops.reduce((sum, own) => {
+            const place = context.places.get(own.placeId)!;
+            return sum + visitUtility(member, place, { minutes: own.end - own.start, temperatureC: temperatureC(context.city, context.month, own.start), crowd: crowdAt(place, own.start), inMealWindow: false, energy: energyCapacity(member) * 0.7, recentlyAte: true });
+          }, 0) - givenUp(member);
+        const wanted = members.filter((member) => estimate(member) > SPLIT_COST && sequence.every((place) => canAccess(member, place)) && !skippedPlaces.some((place) => member.mustSee?.includes(place.id)));
+        if (wanted.length === 0) continue;
+        const leavers = withFamilyRules(wanted, members, estimate);
+        if (!leavers || leavers.length === 0 || leavers.length > Math.floor(members.length / 2)) continue;
+        if (leavers.some((member) => !sequence.every((place) => canAccess(member, place)) || skippedPlaces.some((place) => member.mustSee?.includes(place.id)))) continue;
+
+        const branch: Branch = { memberIds: leavers.map((member) => member.id), leaveIndex, rejoinIndex, ...timed };
+        const evaluation = evaluateDay(route, context, branch);
+        if (evaluation.welfare > best.welfare + BRANCH_MIN_GAIN) best = evaluation;
+      }
+    }
+  }
+  return best;
+}
+
+/** Times a subgroup's places between leaving one stop and meeting the others at a later one, or null if it does not fit. */
+function timeBranch(
+  from: Place,
+  to: Place,
+  sequence: Place[],
+  leaveAt: number,
+  latestArrival: number,
+  context: DayContext,
+): Pick<Branch, 'stops' | 'arriveAtRejoin' | 'travelToRejoin'> | null {
+  for (const length of ['typical', 'min'] as const) {
+    let clock = leaveAt;
+    let at: Place = from;
+    const timed: BranchStop[] = [];
+    let fits = true;
+    for (const place of sequence) {
+      const travelIn = travelMinutes(context.city, at, place, clock, context.delay(clock));
+      const arrive = clock + travelIn;
+      const window = place.hours.find((hours) => hours.close > arrive);
+      if (!window) {
+        fits = false;
+        break;
+      }
+      const start = Math.max(arrive, window.open);
+      const minutes = Math.min(place.visit[length], window.close - start);
+      if (minutes < place.visit.min) {
+        fits = false;
+        break;
+      }
+      timed.push({ placeId: place.id, travelIn, arrive, start, end: start + minutes });
+      clock = start + minutes;
+      at = place;
+    }
+    if (!fits) continue;
+    const travelToRejoin = travelMinutes(context.city, at, to, clock, context.delay(clock));
+    const arriveAtRejoin = clock + travelToRejoin;
+    if (arriveAtRejoin <= latestArrival) return { stops: timed, arriveAtRejoin, travelToRejoin };
+  }
+  return null;
 }

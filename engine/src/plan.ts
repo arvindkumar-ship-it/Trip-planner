@@ -37,10 +37,27 @@ export interface PlanRest {
   reasons: string[];
 }
 
+/** Part of the family on a route of its own: they leave after one stop and meet the others at a later one. */
+export interface PlanBranch {
+  memberIds: string[];
+  /** The stop after which they leave, and the stop where everyone meets again. */
+  leaveAfter: string;
+  rejoinAt: string;
+  /** Stops of the day the subgroup does not go to. */
+  skipped: string[];
+  stops: Array<{ placeId: string; name: string; start: string; end: string; travelMinutes: number }>;
+  /** When the subgroup reaches the meeting stop, and the cab minutes to get there. */
+  arriveAtRejoin: string;
+  travelToRejoin: number;
+  why: string;
+}
+
 export interface PlanDay {
   date: string;
   weekday: string;
   items: Array<PlanVisit | PlanRest>;
+  /** A subgroup's own route for part of the day, if the plan has one. */
+  branch?: PlanBranch;
   leaveAt: string;
   returnAt: string;
   travelMinutes: number;

@@ -50,6 +50,19 @@ export interface MapSplit {
   why: string;
 }
 
+/** Part of the group on a route of its own: they leave after one stop and meet the others at a later one. */
+export interface MapBranch {
+  memberIds: string[];
+  names: string[];
+  /** Stop ids (place ids) where they leave and where everyone meets again. */
+  leaveStopId: string;
+  rejoinStopId: string;
+  /** Their own places, in order. */
+  stops: Array<LatLng & { id: string; name: string; start: string; end: string }>;
+  arriveAtRejoin: string;
+  why: string;
+}
+
 export interface MapSegment {
   from: LatLng;
   to: LatLng;
@@ -69,6 +82,8 @@ export interface MapDay {
   assessment: DayAssessment | null;
   /** True when there is more than one stop to put in order. */
   editable: boolean;
+  /** A subgroup's own route for part of the day, if the plan has one. */
+  branch?: MapBranch;
 }
 
 export interface ItineraryMap {
@@ -164,7 +179,23 @@ export function itineraryMap(version: ItineraryVersion): ItineraryMap {
         }
         const back = Math.max(0, day.travelMinutes - onRoad);
         if (back > 0) segments.push({ from: at, to: base, minutes: back, kind: 'local' });
-        days.push({ dayNumber, date: day.date, cityId: leg.cityId, cityName: leg.cityName, stops, segments, assessment: plan.assessment?.days[index] ?? null, editable: stops.length > 1 });
+        const branchStops = (day.branch?.stops ?? []).flatMap((own) => {
+          const place = city.places.find((candidate) => candidate.id === own.placeId);
+          return place ? [{ id: own.placeId, name: own.name, lat: place.lat, lng: place.lng, start: own.start, end: own.end }] : [];
+        });
+        const branch: MapBranch | undefined =
+          day.branch && branchStops.length === day.branch.stops.length
+            ? {
+                memberIds: day.branch.memberIds,
+                names: day.branch.memberIds.map((id) => members.get(id) ?? id),
+                leaveStopId: day.branch.leaveAfter,
+                rejoinStopId: day.branch.rejoinAt,
+                stops: branchStops,
+                arriveAtRejoin: day.branch.arriveAtRejoin,
+                why: day.branch.why,
+              }
+            : undefined;
+        days.push({ dayNumber, date: day.date, cityId: leg.cityId, cityName: leg.cityName, stops, segments, assessment: plan.assessment?.days[index] ?? null, editable: stops.length > 1, ...(branch ? { branch } : {}) });
       });
     }
   });

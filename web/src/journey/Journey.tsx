@@ -8,6 +8,7 @@ import { clockOf, dateRange, dayWord, duration, indiaNow, initialsOf, memberInk,
 import { PlaceSheet } from './PlaceDetails';
 import { useRoads } from './roads';
 import { arrivesByTrain, STATIONS } from './stations';
+import { branchNote, branchOf, splitLabel, splitNote, splitOf } from './splitView';
 import { Visit } from './Visit';
 import { Live } from './Live';
 
@@ -358,6 +359,8 @@ function StopRow({
 /** One leg of the day as the family drives it: where it goes, in which colour, and whether it is the way back. */
 export interface DayLeg {
   index: number;
+  /** Where this leg starts, in words. */
+  from: string;
   to: string;
   /** The stop this leg arrives at; absent for the drive back to the hotel. */
   stopId?: string;
@@ -367,29 +370,23 @@ export interface DayLeg {
   style: 'route' | 'drive' | 'return';
 }
 
-export function legsOfDay(day: MapDayData): DayLeg[] {
+export function legsOfDay(day: MapDayData, startName = 'Hotel'): DayLeg[] {
   const visits = day.stops.filter((stop) => !stop.rest);
   const legs: DayLeg[] = [];
   let segment = 0;
   if (day.segments[0]?.kind === 'drive') {
-    legs.push({ index: 0, to: day.cityName, minutes: day.segments[0].minutes, colour: '#17223B', style: 'drive' });
+    legs.push({ index: 0, from: 'Your journey', to: day.cityName, minutes: day.segments[0].minutes, colour: '#17223B', style: 'drive' });
     segment = 1;
   }
   const outbound = day.stops.length;
   day.stops.forEach((stop, at) => {
     if (!day.segments[segment]) return;
     const number = stop.rest ? undefined : visits.indexOf(stop) + 1;
-    legs.push({ index: segment, to: stop.rest ? 'Hotel, to rest' : stop.name, stopId: stop.rest ? undefined : stop.id, number, minutes: day.segments[segment]!.minutes, colour: legColour(at, Math.max(1, outbound)), style: 'route' });
+    legs.push({ index: segment, from: legs.length > 0 ? legs[legs.length - 1]!.to.replace(/, to rest$/, '') : startName, to: stop.rest ? 'Hotel, to rest' : stop.name, stopId: stop.rest ? undefined : stop.id, number, minutes: day.segments[segment]!.minutes, colour: legColour(at, Math.max(1, outbound)), style: 'route' });
     segment++;
   });
-  if (day.segments[segment]) legs.push({ index: segment, to: 'Back to the hotel', minutes: day.segments[segment]!.minutes, colour: '#7D8496', style: 'return' });
+  if (day.segments[segment]) legs.push({ index: segment, from: legs[legs.length - 1]?.to.replace(/, to rest$/, '') ?? startName, to: 'Back to the hotel', minutes: day.segments[segment]!.minutes, colour: '#7D8496', style: 'return' });
   return legs;
-}
-
-/** The middle of a road line, for its "15 min" label. */
-function midpoint(coordinates: Array<[number, number]>): { lat: number; lng: number } {
-  const point = coordinates[Math.floor(coordinates.length / 2)] ?? coordinates[0] ?? [0, 0];
-  return { lng: point[0], lat: point[1] };
 }
 
 /** The day on the map: a guided path with arrows and numbered stops, the hotel and the pickup. */
@@ -418,12 +415,16 @@ export function DayMap({
   onFocus: (stopId: string | null) => void;
 }) {
   const roads = useRoads(day.segments.map((segment) => [segment.from, segment.to]));
-  const legs = useMemo(() => legsOfDay(day), [day]);
+  const startName = city?.defaultBase.name.split(',')[0] ?? 'Hotel';
+  const legs = useMemo(() => legsOfDay(day, startName), [day, startName]);
+  // null: the whole day. A number: that leg alone, step by step.
+  const [step, setStep] = useState<number | null>(null);
+  useEffect(() => setStep(null), [day.date]);
   const km = roads.reduce((sum, road) => sum + road.km, 0);
   const allRoad = roads.length > 0 && roads.every((road) => road.basis === 'road');
   const station = isFirst && city && STATIONS[city.id] && arrivesByTrain(origin, city.name) ? STATIONS[city.id] : null;
   const traffic = useTypicalTraffic(day, city?.id);
-  const focusLeg = focus ? legs.find((leg) => leg.stopId === focus) : undefined;
+  const focusLeg = step !== null && legs[step] ? legs[step] : focus ? legs.find((leg) => leg.stopId === focus) : undefined;
 
   const lines: MapLine[] = legs.map((leg) => ({
     id: `seg-${leg.index}`,
@@ -432,6 +433,14 @@ export function DayMap({
     color: leg.style === 'return' ? undefined : leg.colour,
     faded: Boolean(focusLeg && focusLeg.index !== leg.index),
   }));
+  // Step by step: if the family splits at the stop this drive reaches, show who walks off where.
+  const split = step !== null ? splitOf(day, focusLeg?.stopId) : null;
+  if (split) lines.push({ id: 'split-walk', coordinates: [[split.stop.lng, split.stop.lat], [split.at.lng, split.at.lat]], style: 'walk' });
+  // Step by step: while part of the family is on a route of its own, draw their cab route in orange.
+  const branch = branchOf(day, legs);
+  const cabRoads = useRoads(branch ? branch.legs : []);
+  const inBranch = Boolean(branch) && step !== null && step >= branch!.firstStep && step <= branch!.lastStep;
+  if (inBranch) cabRoads.forEach((road, at) => lines.push({ id: `branch-cab-${at}`, coordinates: road.coordinates, style: 'split' }));
   const visits = day.stops.filter((stop) => !stop.rest);
   const markers: MapMarker[] = [
     ...visits.map((stop, index) => ({
@@ -444,13 +453,21 @@ export function DayMap({
       label: String(index + 1),
       badge: String(index + 1),
       size: (places.get(stop.id)?.popularity ?? 0) >= 0.8 ? 46 : 38,
-      active: focus === stop.id,
+      active: focusLeg ? focusLeg.stopId === stop.id : focus === stop.id,
       onClick: () => onOpen(stop.id),
     })),
-    // "15 min" on each leg, in the leg's colour, so the order and the time read at a glance.
-    ...legs
-      .filter((leg) => leg.style !== 'drive' && (roads[leg.index]?.coordinates.length ?? 0) >= 2 && leg.minutes >= 4)
-      .map((leg) => ({ id: `leg-${leg.index}`, kind: 'leg' as const, ...midpoint(roads[leg.index]!.coordinates), title: `${duration(leg.minutes)} to ${leg.to}`, label: `${leg.number ? `${leg.number}  ` : ''}${duration(leg.minutes)}`, color: leg.colour })),
+    // Step by step: where this drive starts and where it ends, written on the map.
+    ...(step !== null && focusLeg && (roads[focusLeg.index]?.coordinates.length ?? 0) >= 2
+      ? (() => {
+          const road = roads[focusLeg.index]!.coordinates;
+          const [fromLng, fromLat] = road[0]!;
+          const [toLng, toLat] = road[road.length - 1]!;
+          return [
+            { id: 'flag-from', kind: 'from' as const, lat: fromLat, lng: fromLng, title: `From ${focusLeg.from}`, label: `From: ${focusLeg.from}` },
+            { id: 'flag-to', kind: 'to' as const, lat: toLat, lng: toLng, title: `To ${focusLeg.to}`, label: `To: ${focusLeg.to}` },
+          ];
+        })()
+      : []),
     ...(city
       ? [
           { id: 'stay', kind: 'stay' as const, lat: city.defaultBase.lat, lng: city.defaultBase.lng, title: `Hotel: ${city.defaultBase.name}`, size: 14 },
@@ -461,7 +478,9 @@ export function DayMap({
   ];
   const all = [...day.segments.flatMap((segment) => (segment.kind === 'drive' ? [segment.to] : [segment.from, segment.to])), ...(station ? [station] : [])];
   const focusRoad = focusLeg ? roads[focusLeg.index]?.coordinates.map(([lng, lat]) => ({ lng, lat })) : undefined;
-  const frame = focusRoad && focusRoad.length > 1 ? focusRoad : all.length > 0 ? all : city ? [city.defaultBase] : [];
+  const frame = focusRoad && focusRoad.length > 1 ? (split ? [...focusRoad, split.at] : focusRoad) : all.length > 0 ? all : city ? [city.defaultBase] : [];
+  if (split) markers.push({ id: 'split-label', kind: 'label', lat: split.at.lat, lng: split.at.lng, title: splitLabel(split), label: splitLabel(split) });
+  if (inBranch && branch) for (const own of branch.stops) markers.push({ id: `branch-own-${own.id}`, kind: 'label', lat: own.lat, lng: own.lng, title: `${nameList(branch.names)}: ${own.name}`, label: `${nameList(branch.names)}: ${own.name}` });
 
   return (
     <MapFrame label={`Map of day ${day.dayNumber}`}>
@@ -475,26 +494,68 @@ export function DayMap({
             </div>
             <div className="c-mapframe__sub">{allRoad ? 'Real roads, in the order you drive them' : <>Drawn straight until the roads load <Basis kind="straight" /></>}</div>
           </div>
-          <RouteLegend legs={legs} focus={focus} onFocus={onFocus} startName={city?.defaultBase.name.split(',')[0] ?? 'Hotel'} expanded={fullscreen} />
-          {traffic && !fullscreen ? (
-            <div className="c-mapframe__note">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-                <circle cx="12" cy="12" r="9" />
-                <path d="M12 7v5l3 2" />
-              </svg>
-              <div>
-                {traffic.text} {traffic.basis === 'live' ? <Basis kind="live" /> : null}
-              </div>
-            </div>
-          ) : null}
+          <RouteLegend legs={legs} focus={step !== null ? (legs[step]?.stopId ?? null) : focus} onFocus={onFocus} onPick={setStep} startName={startName} expanded={fullscreen} />
+          <StepBar legs={legs} step={step} onStep={setStep} km={km} traffic={traffic} splitText={inBranch && branch ? branchNote(branch) : split ? splitNote(split) : null} />
         </>
       )}
     </MapFrame>
   );
 }
 
+/**
+ * Under the map: the whole day at first, then one drive at a time. "Next" moves the map to the next
+ * drive and says, in one line, where it starts, where it ends and how long it takes.
+ */
+function StepBar({ legs, step, onStep, km, traffic, splitText = null }: { legs: DayLeg[]; step: number | null; onStep: (step: number | null) => void; km: number; traffic: { text: string; basis: 'typical' | 'live' } | null; splitText?: string | null }) {
+  if (legs.length === 0) return null;
+  const leg = step !== null ? legs[step] : undefined;
+  return (
+    <div className="c-stepbar" role="group" aria-label="The day, drive by drive">
+      {leg ? (
+        <>
+          <button type="button" className="c-stepbar__nav" onClick={() => onStep(step! > 0 ? step! - 1 : null)} aria-label={step! > 0 ? 'Previous drive' : 'Back to the whole day'}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+          </button>
+          <div className="c-stepbar__text" aria-live="polite">
+            <div className="c-stepbar__count">
+              Drive {step! + 1} of {legs.length}
+            </div>
+            <div className="c-stepbar__what">
+              {leg.from} <span aria-hidden="true">→</span>
+              <span className="sr-only"> to </span> {leg.to}
+            </div>
+            <div className="c-stepbar__how">{duration(leg.minutes)} by car</div>
+            {splitText ? <div className="c-stepbar__how">{splitText}</div> : null}
+          </div>
+          {step! < legs.length - 1 ? (
+            <button type="button" className="c-stepbar__next" onClick={() => onStep(step! + 1)}>
+              Next
+            </button>
+          ) : (
+            <button type="button" className="c-stepbar__next" onClick={() => onStep(null)}>
+              Whole day
+            </button>
+          )}
+        </>
+      ) : (
+        <>
+          <div className="c-stepbar__text">
+            <div className="c-stepbar__what">
+              The whole day: {legs.length} drives{km > 0 ? `, ${Math.round(km)} km` : ''}
+            </div>
+            <div className="c-stepbar__how">{traffic ? traffic.text : 'The dots on the blue line move the way you drive.'}</div>
+          </div>
+          <button type="button" className="c-stepbar__next" onClick={() => onStep(0)}>
+            Go step by step
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
 /** The path of the day in words, coloured like the map: start, each stop in order, the way back. */
-function RouteLegend({ legs, focus, onFocus, startName, expanded }: { legs: DayLeg[]; focus: string | null; onFocus: (stopId: string | null) => void; startName: string; expanded: boolean }) {
+function RouteLegend({ legs, focus, onFocus, onPick, startName, expanded }: { legs: DayLeg[]; focus: string | null; onFocus: (stopId: string | null) => void; onPick: (step: number | null) => void; startName: string; expanded: boolean }) {
   // Open by default where there is room for it; on a phone it waits to be asked.
   const [open, setOpen] = useState(expanded || (typeof window !== 'undefined' && window.innerWidth > 1100));
   useEffect(() => {
@@ -512,9 +573,9 @@ function RouteLegend({ legs, focus, onFocus, startName, expanded }: { legs: DayL
             <span className="c-legend__mark c-legend__mark--hotel" aria-hidden="true" />
             Start at the hotel, {startName}
           </li>
-          {legs.map((leg) => (
+          {legs.map((leg, at) => (
             <li key={leg.index} className={focus && leg.stopId === focus ? 'is-focus' : ''}>
-              <button type="button" onMouseEnter={() => leg.stopId && onFocus(leg.stopId)} onMouseLeave={() => onFocus(null)} onFocus={() => leg.stopId && onFocus(leg.stopId)} onBlur={() => onFocus(null)} onClick={() => leg.stopId && onFocus(focus === leg.stopId ? null : leg.stopId)}>
+              <button type="button" onMouseEnter={() => leg.stopId && onFocus(leg.stopId)} onMouseLeave={() => onFocus(null)} onFocus={() => leg.stopId && onFocus(leg.stopId)} onBlur={() => onFocus(null)} onClick={() => onPick(at)}>
                 <span className="c-legend__line" style={{ background: leg.colour }} aria-hidden="true" />
                 {leg.number ? <span className="c-legend__num" style={{ background: leg.colour }}>{leg.number}</span> : <span className={`c-legend__mark c-legend__mark--${leg.style === 'drive' ? 'drive' : 'hotel'}`} aria-hidden="true" />}
                 <span className="c-legend__to">{leg.to}</span>

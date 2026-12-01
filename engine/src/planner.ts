@@ -1,7 +1,7 @@
 import { assessPlan } from './assess';
-import { distanceKm } from './environment';
+import { distanceKm, type Point } from './environment';
 import { describeDay } from './explain';
-import { SIDE_TRIP_RADIUS_KM, evaluateDay, type DayEvaluation } from './groupDay';
+import { SIDE_TRIP_RADIUS_KM, bestBranch, evaluateDay, type DayEvaluation } from './groupDay';
 import type { City, Depth, Place, TripRequest } from './model';
 import type { MemberSummary, Plan } from './plan';
 import { hashString, seededRandom } from './random';
@@ -53,7 +53,8 @@ export function planTrip(city: City, request: TripRequest, depth: Depth): Plan {
   };
 
   const random = seededRandom(hashString(`${JSON.stringify(request)}:${depth}`));
-  const { best, stats } = searchTrip(problem, effort.iterations ?? SEARCH_ITERATIONS[depth], random);
+  const { best: searched, stats } = searchTrip(problem, effort.iterations ?? SEARCH_ITERATIONS[depth], random);
+  const best = untangleRoutes(problem, searched);
 
   const evaluations = finalEvaluations(problem, best);
   const visited = new Set(evaluations.flatMap((evaluation) => evaluation.visitedPlaceIds));
@@ -170,11 +171,138 @@ function withMemberMustSee(request: TripRequest, places: Map<string, Place>): Tr
  * Evaluates the chosen days in order, so a place one subgroup sees on a side
  * trip is not offered again on a later day.
  */
+/** Days with this many stops or fewer are tried in every order (720 at most). */
+const EXHAUSTIVE_STOPS = 6;
+
+function permutations<T>(items: T[]): T[][] {
+  if (items.length <= 1) return [items];
+  return items.flatMap((item, at) => permutations([...items.slice(0, at), ...items.slice(at + 1)]).map((rest) => [item, ...rest]));
+}
+
+function shuffled<T>(items: T[], random: { next(): number }): T[] {
+  const out = [...items];
+  for (let at = out.length - 1; at > 0; at--) {
+    const other = Math.floor(random.next() * (at + 1));
+    [out[at], out[other]] = [out[other]!, out[at]!];
+  }
+  return out;
+}
+
+/** Always to the closest stop not yet visited, starting from the base. */
+function nearestFirst(route: Stop[], base: Point, pointOf: (stop: Stop) => Point): Stop[] {
+  const left = [...route];
+  const out: Stop[] = [];
+  let at = base;
+  while (left.length > 0) {
+    let pick = 0;
+    for (let index = 1; index < left.length; index++) if (distanceKm(at, pointOf(left[index]!)) < distanceKm(at, pointOf(left[pick]!))) pick = index;
+    const [stop] = left.splice(pick, 1);
+    out.push(stop!);
+    at = pointOf(stop!);
+  }
+  return out;
+}
+
+/** Local search: move one stop anywhere or reverse a stretch, keeping any change that scores higher. */
+function climb(start: Stop[], score: (order: Stop[]) => number): [Stop[], number] {
+  let best = start;
+  let bestScore = score(start);
+  let improved = true;
+  for (let pass = 0; improved && pass < 30; pass++) {
+    improved = false;
+    for (let i = 0; i < best.length; i++) {
+      for (let j = 0; j < best.length; j++) {
+        if (i === j) continue;
+        const moved = best.filter((_, at) => at !== i);
+        moved.splice(j, 0, best[i]!);
+        const candidates = [moved];
+        if (j > i) candidates.push([...best.slice(0, i), ...best.slice(i, j + 1).reverse(), ...best.slice(j + 1)]);
+        for (const order of candidates) {
+          const value = score(order);
+          if (value > bestScore + 1e-6) {
+            best = order;
+            bestScore = value;
+            improved = true;
+          }
+        }
+      }
+    }
+  }
+  return [best, bestScore];
+}
+
+/** Road distance is worth this much of a day's score per km, so of two equally good orders the shorter wins. */
+const ORDER_KM_WEIGHT = 3;
+
+/**
+ * Puts each day's stops in the best order. The search chooses which places go on which day and
+ * inserts each one where it fits best at that moment, but it never re-sequences a whole day, so a
+ * day could keep an order that sends the family from A to a far-off B and back to C beside A, with
+ * breakfast at noon. Here every day is re-sequenced by local search: move one stop anywhere, or
+ * reverse a stretch (2-opt), keep any change that scores the day higher (opening hours, heat,
+ * crowds, meal times, rests and tiredness all counted by the day evaluator) with each km driven
+ * counted against it, and repeat until nothing improves. Every place the day visited is kept.
+ */
+export function untangleRoutes(problem: SearchProblem, state: TripState): TripState {
+  const evaluator = new TripEvaluator(problem);
+  const used = usedPlaces(state);
+  return state.map((route, dayIndex) => {
+    if (route.length < 2) return route;
+    const base = problem.days[dayIndex]!.base;
+    const pointOf = (stop: Stop) => (isPlaceStop(stop) ? problem.days[dayIndex]!.places.get(stop.placeId) ?? base : base);
+    const length = (order: Stop[]) => {
+      let km = 0;
+      let at = base;
+      for (const stop of order) {
+        const next = pointOf(stop);
+        km += distanceKm(at, next);
+        at = next;
+      }
+      return km + distanceKm(at, base);
+    };
+    const original = evaluator.evaluate(dayIndex, route, used);
+    const keep = original.visitedPlaceIds;
+    const score = (order: Stop[]) => {
+      const evaluation = evaluator.evaluate(dayIndex, order, used);
+      if (!keep.every((id) => evaluation.visitedPlaceIds.includes(id))) return -Infinity;
+      return evaluation.welfare - ORDER_KM_WEIGHT * length(order);
+    };
+    // Short days are tried in every order; longer ones by local search from several starting orders.
+    if (route.length <= EXHAUSTIVE_STOPS) {
+      let best = route;
+      let bestScore = score(route);
+      for (const order of permutations(route)) {
+        const value = score(order);
+        if (value > bestScore + 1e-6) {
+          best = order;
+          bestScore = value;
+        }
+      }
+      return best;
+    }
+    const random = seededRandom(hashString(route.map((stop) => (isPlaceStop(stop) ? stop.placeId : 'rest')).join(',')));
+    const starts: Stop[][] = [route, nearestFirst(route, base, pointOf), [...route].reverse()];
+    for (let extra = 0; extra < 4; extra++) starts.push(shuffled(route, random));
+    let best = route;
+    let bestScore = score(route);
+    for (const start of starts) {
+      const [order, value] = climb(start, score);
+      if (value > bestScore + 1e-6) {
+        best = order;
+        bestScore = value;
+      }
+    }
+    return best;
+  });
+}
+
 function finalEvaluations(problem: SearchProblem, best: TripState): DayEvaluation[] {
   const evaluator = new TripEvaluator(problem);
   const used = usedPlaces(best);
   return best.map((route, index) => {
-    const evaluation = evaluator.evaluate(index, route, new Set(used));
+    const together = evaluator.evaluate(index, route, new Set(used));
+    // Where part of the family is better off on a route of its own for a while, plan that too.
+    const evaluation = bestBranch(route, { ...problem.days[index]!, usedPlaceIds: new Set(used) }, together);
     evaluation.sideTripPlaceIds.forEach((id) => used.add(id));
     return evaluation;
   });
