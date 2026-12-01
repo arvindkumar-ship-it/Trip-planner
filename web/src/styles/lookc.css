@@ -2750,7 +2750,7 @@ textarea.input {
   min-width: 128px;
 }
 .c-bar__dates select {
-  max-width: 108px;
+  max-width: 84px;
 }
 .c-mount__empty span {
   display: none;
