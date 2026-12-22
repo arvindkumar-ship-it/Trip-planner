@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useLocation } from '../../../router';
 import { adminApi, type RequestRow } from '../../../adminApi';
 import { LoadError } from '../../../components/kit';
 import { Button } from '../../../components/ui';
@@ -9,12 +10,16 @@ import { RequestTable, Section, useDebounced } from './common';
 export function Requests() {
   const initialUser = new URLSearchParams(window.location.search).get('userId') ?? '';
   const [userId, setUserId] = useState(initialUser);
+  const [visitorId, setVisitorId] = useState(new URLSearchParams(window.location.search).get('visitorId') ?? '');
+  // Clicking a visitor in the table below changes the address, not the page.
+  const linked = useLocation().search.get('visitorId') ?? '';
+  useEffect(() => setVisitorId(linked), [linked]);
   const [route, setRoute] = useState('');
   const [ip, setIp] = useState('');
   const [status, setStatus] = useState('');
   const [kind, setKind] = useState('');
   const [internal, setInternal] = useState(false);
-  const filters = useDebounced({ userId, route, ip, status, kind, internal });
+  const filters = useDebounced({ userId, visitorId, route, ip, status, kind, internal });
   const [rows, setRows] = useState<RequestRow[]>([]);
   const [next, setNext] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -35,12 +40,12 @@ export function Requests() {
       },
     );
   };
-  useEffect(() => load(null, false), [filters.userId, filters.route, filters.ip, filters.status, filters.kind, filters.internal]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => load(null, false), [filters.userId, filters.visitorId, filters.route, filters.ip, filters.status, filters.kind, filters.internal]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <Section
       title="Request explorer"
-      hint="Newest first. Filter by person, endpoint, IP address or errors."
+      hint="Newest first. Times in IST, to the millisecond. Filter by person, visitor, endpoint, IP address or errors."
       actions={
         <>
           <a className="button button--secondary button--sm" href={adminApi.exportUrl('requests', 24 * 7)}>
@@ -54,6 +59,7 @@ export function Requests() {
     >
       <div className="ad-filters">
         <input className="input" placeholder="Person ID (usr_…)" value={userId} onChange={(e) => setUserId(e.target.value)} />
+        <input className="input" placeholder="Visitor ID (vis_…)" value={visitorId} onChange={(e) => setVisitorId(e.target.value.trim())} />
         <input className="input" placeholder="Endpoint or page contains…" value={route} onChange={(e) => setRoute(e.target.value)} />
         <input className="input" placeholder="IP address" value={ip} onChange={(e) => setIp(e.target.value)} />
         <select className="input" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status">

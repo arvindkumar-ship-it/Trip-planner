@@ -8,12 +8,14 @@ import type { RequestRow } from '../../../adminApi';
 
 const IST = 'Asia/Kolkata';
 export const n = (value: number) => value.toLocaleString('en-IN');
-export const ms = (value: number | null) => (value === null ? '—' : value >= 1000 ? `${(value / 1000).toFixed(2)} s` : `${Math.round(value)} ms`);
+export const ms = (value: number | null) => (value === null ? '—' : value >= 1000 ? `${(value / 1000).toFixed(2)} s` : value >= 100 || Number.isInteger(value) ? `${Math.round(value)} ms` : `${value.toFixed(1)} ms`);
 export const bytes = (value: number) => (value > 1e9 ? `${(value / 1e9).toFixed(2)} GB` : value > 1e6 ? `${(value / 1e6).toFixed(1)} MB` : value > 1e3 ? `${Math.round(value / 1e3)} KB` : `${value} B`);
 export const rupees = (paise: number) => `₹${(paise / 100).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 export const istTime = (iso: string, seconds = false) => new Date(iso).toLocaleTimeString('en-IN', { timeZone: IST, hour: '2-digit', minute: '2-digit', ...(seconds ? { second: '2-digit' } : {}), hour12: false });
 export const istDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { timeZone: IST, day: 'numeric', month: 'short', year: 'numeric' });
 export const istStamp = (iso: string) => `${new Date(iso).toLocaleDateString('en-IN', { timeZone: IST, day: 'numeric', month: 'short' })}, ${istTime(iso)}`;
+/** To the millisecond, as it was recorded: 22 Dec, 23:10:45.128 */
+export const istExact = (iso: string) => `${istStamp(iso).split(',')[0]}, ${istTime(iso, true)}.${iso.slice(20, 23)}`;
 export const ago = (iso: string | null) => {
   if (!iso) return 'never';
   const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
@@ -25,6 +27,9 @@ export const ago = (iso: string | null) => {
 };
 export const pct = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 1000) / 10}%` : '—');
 export const cityName = (id: string) => id.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+
+/** The three response-time lines, the same everywhere. */
+export const LATENCY = [{ name: 'p50', color: 'var(--ad-p50)' }, { name: 'p95', color: 'var(--ad-p95)' }, { name: 'p99', color: 'var(--ad-p99)' }];
 
 export function StatusBadge({ status }: { status: number }) {
   return <Badge tone={status >= 500 ? 'warning' : status >= 400 ? 'info' : 'success'}>{status}</Badge>;
@@ -52,8 +57,8 @@ export function RequestTable({ rows, showUser = true }: { rows: RequestRow[]; sh
         <tbody>
           {rows.map((r) => (
             <tr key={r.id}>
-              <td className="ad-nowrap">{istTime(r.at, true)}</td>
-              {showUser ? <td>{r.user ? <span title={r.user.email}>{r.user.name}</span> : <span className="muted">visitor</span>}</td> : null}
+              <td className="ad-nowrap">{istExact(r.at)}</td>
+              {showUser ? <td>{r.user ? <span title={r.user.email}>{r.user.name}</span> : r.visitorId ? <VisitorLink id={r.visitorId} /> : <span className="muted">visitor</span>}</td> : null}
               <td>
                 <code className="ad-code">{r.kind === 'page' ? `view ${r.path}` : `${r.method} ${r.path}`}</code>
               </td>
@@ -68,6 +73,9 @@ export function RequestTable({ rows, showUser = true }: { rows: RequestRow[]; sh
     </div>
   );
 }
+
+/** Someone without an account: the last letters of their browser's own id, linking to everything they did. */
+export const VisitorLink = ({ id }: { id: string }) => <Link to={`/app/admin/requests?visitorId=${encodeURIComponent(id)}`}>Visitor {id.slice(-5)}</Link>;
 
 export const UserLink = ({ id, children }: { id: string; children: ReactNode }) => <Link to={`/app/admin/users/${id}`}>{children}</Link>;
 

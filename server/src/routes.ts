@@ -731,10 +731,11 @@ export function buildRouter(): Router {
 
   r.add('GET', '/api/admin/live', 'user', (ctx) => admin.live(ctx.db, ctx.who, ctx.app.pool, ctx.app.telemetry));
   r.add('GET', '/api/admin/overview', 'user', (ctx) => admin.overview(ctx.db, ctx.who, int(ctx.url.searchParams.get('days'), 30)));
-  r.add('GET', '/api/admin/traffic', 'user', (ctx) => admin.traffic(ctx.db, ctx.who, int(ctx.url.searchParams.get('hours'), 24)));
+  r.add('GET', '/api/admin/traffic', 'user', (ctx) => admin.traffic(ctx.db, ctx.who, { hours: int(ctx.url.searchParams.get('hours'), 24), from: param(ctx, 'from', 30), to: param(ctx, 'to', 30) }));
   r.add('GET', '/api/admin/requests', 'user', (ctx) =>
     admin.requests(ctx.db, ctx.who, {
       userId: param(ctx, 'userId', 60),
+      visitorId: param(ctx, 'visitorId', 60),
       route: param(ctx, 'route'),
       ip: param(ctx, 'ip', 64),
       status: param(ctx, 'status', 10),
@@ -800,7 +801,7 @@ export function buildRouter(): Router {
   });
   r.add('GET', '/api/admin/outbox', 'user', (ctx) => admin.outbox(ctx.db, ctx.who));
   r.add('GET', '/api/admin/export', 'user', (ctx) => {
-    const file = admin.exportCsv(ctx.db, ctx.who, param(ctx, 'kind', 12), int(ctx.url.searchParams.get('hours'), 24 * 30), ctx.ip);
+    const file = admin.exportCsv(ctx.db, ctx.who, param(ctx, 'kind', 12), int(ctx.url.searchParams.get('hours'), 24 * 30), ctx.ip, { from: param(ctx, 'from', 30), to: param(ctx, 'to', 30) });
     return new Reply(200, file.body, 'text/csv; charset=utf-8', { 'Content-Disposition': `attachment; filename="${file.filename}"` });
   });
 

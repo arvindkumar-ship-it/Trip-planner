@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { adminApi } from '../../../adminApi';
 import { Badge, Loading, LoadError, Stat } from '../../../components/kit';
 import { Button } from '../../../components/ui';
-import { ColumnChart, LiveDot } from './charts';
-import { RequestTable, Section, UserLink, ago, cityName, istTime, ms, n, rupees, usePoll, where } from './common';
+import { ColumnChart, LineChart, LiveDot } from './charts';
+import { LATENCY, RequestTable, Section, UserLink, VisitorLink, ago, cityName, istExact, istStamp, istTime, ms, n, rupees, usePoll, where } from './common';
 
 /** Right now: who is on, what they are doing, how the server is coping. Refreshes every 5 seconds. */
 export function Live() {
@@ -27,14 +27,22 @@ export function Live() {
 
       <div className="stats-grid">
         <Stat label="On the site now" value={n(online.people)} hint={`${online.signedIn} signed in · ${online.anonymous} visitors · last 5 min`} />
-        <Stat label="Requests / minute" value={n(data.rpm)} hint={`${n(lastHour.requests)} in the last hour`} />
+        <Stat label="Requests, last minute" value={n(data.rpm)} hint={`${n(lastHour.requests)} in the last hour`} />
         <Stat label="Server errors, last hour" value={n(lastHour.serverErrors)} hint={`${lastHour.errorRate}% of requests`} />
-        <Stat label="Response time" value={ms(lastHour.avgMs)} hint={`p95 ${ms(lastHour.p95Ms)} · last hour`} />
+        <Stat label="Response time, last hour" value={ms(lastHour.p50Ms)} hint={`typical · p95 ${ms(lastHour.p95Ms)} · p99 ${ms(lastHour.p99Ms)} · slowest ${ms(lastHour.maxMs)}`} />
         <Stat label="Planner" value={`${planner.busy}/${planner.workers} busy`} hint={`${planner.queued} queued (max ${planner.maxQueue})`} />
       </div>
 
-      <Section title="Requests per minute" hint="Last 60 minutes. Red is server errors.">
-        <ColumnChart label="Requests per minute" points={data.series.map((s) => ({ label: istTime(s.at), value: s.requests, extra: s.errors }))} />
+      <div className="ad-grid2">
+        <Section title="Visitors per minute" hint="People who opened a page. Last 60 minutes, IST.">
+          <ColumnChart label="Visitors per minute" points={data.series.map((s) => ({ label: istTime(s.at), value: s.visitors, note: `${n(s.pageViews)} page views` }))} />
+        </Section>
+        <Section title="Requests per minute" hint="Last 60 minutes, IST. Bright red is server errors.">
+          <ColumnChart label="Requests per minute" color="var(--ad-accent-2)" points={data.series.map((s) => ({ label: istTime(s.at), value: s.requests, extra: s.errors }))} />
+        </Section>
+      </div>
+      <Section title="Response time per minute" hint="How long the server took to answer. Half of the requests are faster than p50, 95% faster than p95, 99% faster than p99.">
+        <LineChart label="Response time per minute" lines={LATENCY} format={ms} points={data.series.map((s) => ({ label: istTime(s.at), values: [s.p50Ms, s.p95Ms, s.p99Ms] }))} />
       </Section>
 
       <Section title="Today" hint={`Since midnight IST. Visitors are people who opened a page; requests exclude this console.`}>
@@ -58,35 +66,39 @@ export function Live() {
         </div>
       </Section>
 
-      <Section title={`Online now (${online.list.length})`} hint="Signed-in people with activity in the last 5 minutes.">
+      <Section title={`On the site now (${n(online.people)})`} hint="Everyone active in the last 5 minutes, with or without an account. One row per browser. Click a visitor for everything they did.">
         {online.list.length === 0 ? (
-          <p className="muted ad-empty">Nobody signed in right now.</p>
+          <p className="muted ad-empty">Nobody right now.</p>
         ) : (
           <div className="table-wrap">
             <table className="table ad-table">
               <thead>
                 <tr>
                   <th>Person</th>
-                  <th>Where from</th>
+                  <th>Page open now</th>
+                  <th>Opened at</th>
+                  <th>Pages today</th>
+                  <th>Came from</th>
+                  <th>Where</th>
                   <th>Device</th>
-                  <th>Last action</th>
-                  <th>Hits (5 min)</th>
-                  <th>Seen</th>
+                  <th>First visit ever</th>
+                  <th>Active</th>
                 </tr>
               </thead>
               <tbody>
                 {online.list.map((p) => (
-                  <tr key={p.userId}>
+                  <tr key={p.visitorId}>
                     <td>
-                      <UserLink id={p.userId}>{p.name}</UserLink>
-                      <div className="meta">{p.email}</div>
+                      {p.userId ? <UserLink id={p.userId}>{p.name}</UserLink> : <VisitorLink id={p.visitorId} />}
+                      <div className="meta">{p.email ?? 'no account'}</div>
                     </td>
+                    <td><code className="ad-code">{p.path ?? '—'}</code></td>
+                    <td className="ad-nowrap">{p.openedAt ? istExact(p.openedAt) : '—'}</td>
+                    <td>{n(p.pagesToday)}</td>
+                    <td>{p.source}</td>
                     <td>{where(p.city, p.country, p.ip)}</td>
                     <td>{p.device}</td>
-                    <td>
-                      <code className="ad-code">{p.lastRoute}</code>
-                    </td>
-                    <td>{p.hits}</td>
+                    <td className="ad-nowrap">{p.firstAt ? istStamp(p.firstAt) : '—'}</td>
                     <td className="ad-nowrap">{ago(p.lastAt)}</td>
                   </tr>
                 ))}

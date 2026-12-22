@@ -50,6 +50,60 @@ function dayLabels(days: number): string[] {
   return out;
 }
 
+/* ---- One period of traffic, cut into equal steps of IST time ------------------------------ */
+
+type Unit = 'second' | 'minute' | 'hour' | 'day' | 'month';
+const STEP: Record<Exclude<Unit, 'month'>, number> = { second: 1000, minute: 60_000, hour: 3_600_000, day: 86_400_000 };
+/** How much of "YYYY-MM-DD HH:MM:SS" names one step. */
+const CUT: Record<Unit, number> = { second: 19, minute: 16, hour: 13, day: 10, month: 7 };
+const IST_MS = 330 * 60_000;
+const istKey = (column: string, unit: Unit) => `substr(datetime(${column}, ${IST}), 1, ${CUT[unit]})`;
+const oneDecimal = (value: unknown) => Math.round(num(value) * 10) / 10;
+
+const unitFor = (span: number): Unit =>
+  span <= 2 * 60_000 ? 'second' : span <= 3 * 3_600_000 ? 'minute' : span <= 3 * 86_400_000 ? 'hour' : span <= 400 * 86_400_000 ? 'day' : 'month';
+
+export interface TrafficPoint {
+  at: string; until: string; visitors: number; newVisitors: number; pageViews: number; requests: number; errors: number; clientErrors: number;
+  avgMs: number | null; p50Ms: number | null; p95Ms: number | null; p99Ms: number | null; maxMs: number | null; signups: number; plans: number;
+}
+
+/** Every step between two instants, zero-filled: who came, what they did and how fast the server answered. */
+function trafficSeries(db: Database, from: number, to: number, unit: Unit): TrafficPoint[] {
+  const range = [iso(from), iso(to)];
+  const key = istKey('at', unit);
+  const rank = (p: number) => `MAX(CASE WHEN rn = MIN(c, CAST(c * ${p} AS INTEGER) + 1) THEN ms END)`;
+  const api = new Map(db.all<Record<string, string | number>>(
+    `SELECT b, COUNT(*) AS n, SUM(status >= 500) AS e5, SUM(status >= 400 AND status < 500) AS e4, AVG(ms) AS avg, MAX(ms) AS max, ${rank(0.5)} AS p50, ${rank(0.95)} AS p95, ${rank(0.99)} AS p99
+     FROM (SELECT ${key} AS b, status, ms, ROW_NUMBER() OVER (PARTITION BY ${key} ORDER BY ms) AS rn, COUNT(*) OVER (PARTITION BY ${key}) AS c FROM request_log WHERE ${REAL} AND at >= ? AND at < ?) GROUP BY b`, range,
+  ).map((r) => [r.b as string, r]));
+  const pages = new Map(db.all<{ b: string; n: number; v: number }>(`SELECT ${key} AS b, COUNT(*) AS n, COUNT(DISTINCT visitor_id) AS v FROM request_log WHERE kind = 'page' AND at >= ? AND at < ? GROUP BY b`, range).map((r) => [r.b, r]));
+  const tally = (sql: string) => new Map(db.all<{ b: string; n: number }>(sql, range).map((r) => [r.b, num(r.n)]));
+  const firsts = tally(`SELECT ${key} AS b, COUNT(*) AS n FROM (SELECT MIN(at) AS at FROM request_log WHERE kind = 'page' GROUP BY visitor_id) WHERE at >= ? AND at < ? GROUP BY b`);
+  const signups = tally(`SELECT ${istKey('created_at', unit)} AS b, COUNT(*) AS n FROM users WHERE deleted_at IS NULL AND created_at >= ? AND created_at < ? GROUP BY b`);
+  const plans = tally(`SELECT ${istKey('created_at', unit)} AS b, COUNT(*) AS n FROM plan_runs WHERE status = 'done' AND created_at >= ? AND created_at < ? GROUP BY b`);
+
+  const next = (t: number) => {
+    if (unit !== 'month') return t + STEP[unit];
+    const d = new Date(t + IST_MS);
+    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) - IST_MS;
+  };
+  const first = new Date(from + IST_MS);
+  const start = unit === 'month' ? Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), 1) - IST_MS : Math.floor((from + IST_MS) / STEP[unit]) * STEP[unit] - IST_MS;
+  const out: TrafficPoint[] = [];
+  for (let t = start; t < to; t = next(t)) {
+    const b = new Date(t + IST_MS).toISOString().replace('T', ' ').slice(0, CUT[unit]);
+    const r = api.get(b);
+    const v = pages.get(b);
+    out.push({
+      at: iso(t), until: iso(next(t)), visitors: num(v?.v), newVisitors: firsts.get(b) ?? 0, pageViews: num(v?.n), requests: num(r?.n), errors: num(r?.e5), clientErrors: num(r?.e4),
+      avgMs: r ? oneDecimal(r.avg) : null, p50Ms: r ? oneDecimal(r.p50) : null, p95Ms: r ? oneDecimal(r.p95) : null, p99Ms: r ? oneDecimal(r.p99) : null, maxMs: r ? oneDecimal(r.max) : null,
+      signups: signups.get(b) ?? 0, plans: plans.get(b) ?? 0,
+    });
+  }
+  return out;
+}
+
 /* ------------------------------------------------------------------------------------------
  * Live: what is happening right now
  * ---------------------------------------------------------------------------------------- */
@@ -62,32 +116,29 @@ export function live(db: Database, principal: Principal, pool: PlanPool, telemet
   const since60 = iso(now - 60 * 60_000);
   const today = istDayStart(now);
 
-  const minute = new Map(db.all<{ m: string; n: number; e: number }>(
-    `SELECT substr(at, 1, 16) AS m, COUNT(*) AS n, SUM(status >= 500) AS e FROM request_log WHERE ${REAL} AND at >= ? GROUP BY m`, [since60],
-  ).map((r) => [r.m, r]));
-  const series: Array<{ at: string; requests: number; errors: number }> = [];
-  for (let i = 59; i >= 0; i--) {
-    const at = iso(now - i * 60_000);
-    const row = minute.get(at.slice(0, 16));
-    series.push({ at: at.slice(0, 16) + ':00.000Z', requests: num(row?.n), errors: num(row?.e) });
-  }
+  const series = trafficSeries(db, now - 59 * 60_000, now + 1, 'minute');
 
   const lastHourWhere = `${REAL} AND at >= ?`;
-  const hourTotals = db.one<{ n: number; e: number; avg: number }>(`SELECT COUNT(*) AS n, SUM(status >= 500) AS e, AVG(ms) AS avg FROM request_log WHERE ${lastHourWhere}`, [since60])!;
+  const hourTotals = db.one<{ n: number; e: number; avg: number; max: number }>(`SELECT COUNT(*) AS n, SUM(status >= 500) AS e, AVG(ms) AS avg, MAX(ms) AS max FROM request_log WHERE ${lastHourWhere}`, [since60])!;
 
+  // Everyone here now, with or without an account: one row per browser that was active in the last 5 minutes and
+  // either opened a page or is signed in (a lone API call without either is a script, not a person).
   const online = db.all<Record<string, string | number | null>>(
-    `SELECT r.id, r.at, r.user_id, u.name, u.email, r.route, r.path, r.ip, r.ua, r.city, r.country,
-            (SELECT COUNT(*) FROM request_log x WHERE x.user_id = r.user_id AND x.internal = 0 AND x.at >= ?) AS hits
-     FROM request_log r JOIN users u ON u.id = r.user_id
-     WHERE r.id IN (SELECT MAX(id) FROM request_log WHERE internal = 0 AND user_id IS NOT NULL AND at >= ? GROUP BY user_id)
-     ORDER BY r.id DESC LIMIT 100`, [since5, since5],
-  ).map((r) => ({ userId: r.user_id as string, name: r.name as string, email: r.email as string, lastAt: r.at as string, lastRoute: r.route as string, ip: r.ip as string | null, city: r.city as string | null, country: r.country as string | null, device: describeDevice(r.ua as string | null).label, hits: num(r.hits) }));
-
-  const people5 = num(db.one<{ n: number }>(`SELECT COUNT(DISTINCT COALESCE(user_id, visitor_id, ip)) AS n FROM request_log WHERE internal = 0 AND at >= ?`, [since5])!.n);
-  const signedIn5 = num(db.one<{ n: number }>(`SELECT COUNT(DISTINCT user_id) AS n FROM request_log WHERE internal = 0 AND user_id IS NOT NULL AND at >= ?`, [since5])!.n);
+    `SELECT a.visitor_id, a.last, p.path, p.at AS opened_at, p.ip, p.ua, p.city, p.country, u.id AS user_id, u.name, u.email,
+            (SELECT COUNT(*) FROM request_log x WHERE x.visitor_id = a.visitor_id AND x.kind = 'page' AND x.at >= ?) AS pages,
+            (SELECT MIN(x.at) FROM request_log x WHERE x.visitor_id = a.visitor_id AND x.kind = 'page') AS first_at,
+            (SELECT x.referrer FROM request_log x WHERE x.visitor_id = a.visitor_id AND x.kind = 'page' ORDER BY x.id LIMIT 1) AS source
+     FROM (SELECT visitor_id, MAX(at) AS last, MAX(user_id) AS user_id FROM request_log WHERE internal = 0 AND visitor_id IS NOT NULL AND at >= ? GROUP BY visitor_id) a
+     LEFT JOIN request_log p ON p.id = (SELECT MAX(x.id) FROM request_log x WHERE x.visitor_id = a.visitor_id AND x.kind = 'page')
+     LEFT JOIN users u ON u.id = a.user_id
+     WHERE p.id IS NOT NULL OR u.id IS NOT NULL
+     ORDER BY a.last DESC`, [today, since5],
+  ).map((r) => ({ visitorId: r.visitor_id as string, userId: (r.user_id as string | null) ?? null, name: (r.name as string | null) ?? null, email: (r.email as string | null) ?? null, path: (r.path as string | null) ?? null, openedAt: (r.opened_at as string | null) ?? null, firstAt: (r.first_at as string | null) ?? null, lastAt: r.last as string, pagesToday: num(r.pages), source: (r.source as string | null) ?? 'Direct', ip: r.ip as string | null, city: r.city as string | null, country: r.country as string | null, device: describeDevice(r.ua as string | null).label }));
+  const signedIn5 = online.filter((o) => o.userId).length;
+  const lastMinute = num(db.one<{ n: number }>(`SELECT COUNT(*) AS n FROM request_log WHERE ${REAL} AND at >= ?`, [iso(now - 60_000)])!.n);
 
   const recent = db.all<Record<string, string | number | null>>(
-    `SELECT r.id, r.at, r.kind, r.method, r.route, r.path, r.status, r.ms, r.ip, r.city, r.country, r.ua, u.name, u.email
+    `SELECT r.id, r.at, r.kind, r.method, r.route, r.path, r.status, r.ms, r.ip, r.city, r.country, r.ua, r.visitor_id, u.name, u.email
      FROM request_log r LEFT JOIN users u ON u.id = r.user_id WHERE r.internal = 0 ORDER BY r.id DESC LIMIT 40`,
   ).map(requestRow);
 
@@ -98,11 +149,11 @@ export function live(db: Database, principal: Principal, pool: PlanPool, telemet
   const count = (sql: string, params: Array<string | number> = []) => num(db.one<{ n: number }>(sql, params)!.n);
   return {
     generatedAt: nowIso(),
-    online: { people: people5, signedIn: signedIn5, anonymous: Math.max(0, people5 - signedIn5), list: online },
-    rpm: series.at(-1)!.requests,
+    online: { people: online.length, signedIn: signedIn5, anonymous: online.length - signedIn5, list: online.slice(0, 200) },
+    rpm: lastMinute,
     series,
     recent,
-    lastHour: { requests: num(hourTotals.n), serverErrors: num(hourTotals.e), errorRate: hourTotals.n ? Math.round((num(hourTotals.e) / num(hourTotals.n)) * 1000) / 10 : 0, avgMs: Math.round(num(hourTotals.avg) * 10) / 10, p95Ms: percentile(db, lastHourWhere, [since60], 0.95) },
+    lastHour: { requests: num(hourTotals.n), serverErrors: num(hourTotals.e), errorRate: hourTotals.n ? Math.round((num(hourTotals.e) / num(hourTotals.n)) * 1000) / 10 : 0, avgMs: oneDecimal(hourTotals.avg), maxMs: oneDecimal(hourTotals.max), p50Ms: percentile(db, lastHourWhere, [since60], 0.5), p95Ms: percentile(db, lastHourWhere, [since60], 0.95), p99Ms: percentile(db, lastHourWhere, [since60], 0.99) },
     planner: { ...pool.stats(), running },
     today: {
       since: today,
@@ -133,6 +184,7 @@ function requestRow(r: Record<string, string | number | null>) {
     city: (r.city as string | null) ?? null,
     country: (r.country as string | null) ?? null,
     device: describeDevice(r.ua as string | null).label,
+    visitorId: (r.visitor_id as string | null) ?? null,
     user: r.name ? { name: r.name as string, email: r.email as string } : null,
   };
 }
@@ -368,36 +420,38 @@ export function trips(db: Database, principal: Principal, opts: { q: string; cit
  * Traffic
  * ---------------------------------------------------------------------------------------- */
 
-export function traffic(db: Database, principal: Principal, hoursInput: number) {
+/** The period asked for: a start and an end instant ("all" starts at the first record), or the last `hours`. */
+function periodOf(db: Database, f: { hours: number; from: string; to: string }): { from: number; to: number } {
+  const now = Date.now();
+  const end = f.to ? Date.parse(f.to) : now + 1;
+  const start = f.from === 'all' ? Date.parse(db.one<{ at: string | null }>('SELECT MIN(at) AS at FROM request_log')!.at ?? iso(now - 86_400_000)) : f.from ? Date.parse(f.from) : now - clamp(f.hours, 1, 24 * 90) * 3_600_000;
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end) throw new HttpError(400, 'That period is not valid.');
+  // Nothing is recorded in the future, and ten years back is further than any record.
+  return { from: Math.max(start, now - 3650 * 86_400_000), to: Math.max(Math.min(end, now + 86_400_000), start + 1) };
+}
+
+export function traffic(db: Database, principal: Principal, f: { hours: number; from: string; to: string }) {
   requireAdmin(principal);
-  const hours = clamp(hoursInput, 1, 24 * 90);
-  const since = iso(Date.now() - hours * 3_600_000);
-  const unit: 'minute' | 'hour' | 'day' = hours <= 3 ? 'minute' : hours <= 72 ? 'hour' : 'day';
-  const cut = unit === 'minute' ? 16 : unit === 'hour' ? 13 : 10;
-  const where = `${REAL} AND at >= ?`;
-  const totals = db.one<{ n: number; e5: number; e4: number; avg: number; bytes: number; users: number; ips: number }>(
-    `SELECT COUNT(*) AS n, SUM(status >= 500) AS e5, SUM(status >= 400 AND status < 500) AS e4, AVG(ms) AS avg, SUM(bytes) AS bytes, COUNT(DISTINCT user_id) AS users, COUNT(DISTINCT ip) AS ips FROM request_log WHERE ${where}`, [since],
+  const period = periodOf(db, f);
+  const since = iso(period.from);
+  const until = iso(period.to);
+  const range = [since, until];
+  const unit = unitFor(period.to - period.from - 1);
+  const where = `${REAL} AND at >= ? AND at < ?`;
+  const totals = db.one<{ n: number; e5: number; e4: number; avg: number; max: number; bytes: number; users: number; ips: number }>(
+    `SELECT COUNT(*) AS n, SUM(status >= 500) AS e5, SUM(status >= 400 AND status < 500) AS e4, AVG(ms) AS avg, MAX(ms) AS max, SUM(bytes) AS bytes, COUNT(DISTINCT user_id) AS users, COUNT(DISTINCT ip) AS ips FROM request_log WHERE ${where}`, range,
   )!;
-  const pages = db.one<{ views: number; visitors: number }>("SELECT COUNT(*) AS views, COUNT(DISTINCT visitor_id) AS visitors FROM request_log WHERE kind = 'page' AND at >= ?", [since])!;
-  const buckets = new Map(db.all<{ b: string; n: number; e: number; ms: number }>(`SELECT substr(at, 1, ${cut}) AS b, COUNT(*) AS n, SUM(status >= 500) AS e, AVG(ms) AS ms FROM request_log WHERE ${where} GROUP BY b`, [since]).map((r) => [r.b, r]));
-  const pageBuckets = new Map(db.all<{ b: string; n: number }>(`SELECT substr(at, 1, ${cut}) AS b, COUNT(*) AS n FROM request_log WHERE kind = 'page' AND at >= ? GROUP BY b`, [since]).map((r) => [r.b, num(r.n)]));
-  const step = unit === 'minute' ? 60_000 : unit === 'hour' ? 3_600_000 : 86_400_000;
-  const series: Array<{ at: string; requests: number; errors: number; avgMs: number; pageViews: number }> = [];
-  const from = Math.floor(Date.parse(since) / step) * step;
-  for (let t = from; t <= Date.now(); t += step) {
-    const key = iso(t).slice(0, cut);
-    const r = buckets.get(key);
-    series.push({ at: iso(t), requests: num(r?.n), errors: num(r?.e), avgMs: Math.round(num(r?.ms) * 10) / 10, pageViews: pageBuckets.get(key) ?? 0 });
-  }
+  const pages = db.one<{ views: number; visitors: number }>("SELECT COUNT(*) AS views, COUNT(DISTINCT visitor_id) AS visitors FROM request_log WHERE kind = 'page' AND at >= ? AND at < ?", range)!;
+  const series = trafficSeries(db, period.from, period.to, unit);
   const routes = db.all<Record<string, string | number>>(
-    `SELECT route, COUNT(*) AS n, SUM(status >= 500) AS e5, SUM(status >= 400 AND status < 500) AS e4, AVG(ms) AS avg, MAX(ms) AS max FROM request_log WHERE ${where} GROUP BY route ORDER BY n DESC LIMIT 30`, [since],
-  ).map((r) => ({ route: r.route as string, requests: num(r.n), serverErrors: num(r.e5), clientErrors: num(r.e4), avgMs: Math.round(num(r.avg) * 10) / 10, maxMs: Math.round(num(r.max)) }));
-  const statusClasses = db.all<{ c: number; n: number }>(`SELECT status / 100 AS c, COUNT(*) AS n FROM request_log WHERE ${where} GROUP BY c ORDER BY c`, [since]).map((r) => ({ class: `${num(r.c)}xx`, requests: num(r.n) }));
-  const topPages = db.all<{ path: string; n: number; v: number }>("SELECT path, COUNT(*) AS n, COUNT(DISTINCT visitor_id) AS v FROM request_log WHERE kind = 'page' AND at >= ? GROUP BY path ORDER BY n DESC LIMIT 15", [since]).map((r) => ({ path: r.path, views: num(r.n), visitors: num(r.v) }));
-  const referrers = db.all<{ r: string | null; v: number }>("SELECT COALESCE(referrer, 'Direct') AS r, COUNT(DISTINCT visitor_id) AS v FROM request_log WHERE kind = 'page' AND at >= ? GROUP BY r ORDER BY v DESC LIMIT 12", [since]).map((r) => ({ source: r.r ?? 'Direct', visitors: num(r.v) }));
-  const countries = db.all<{ c: string | null; v: number; n: number }>("SELECT COALESCE(country, 'Unknown') AS c, COUNT(DISTINCT COALESCE(visitor_id, ip)) AS v, COUNT(*) AS n FROM request_log WHERE internal = 0 AND at >= ? GROUP BY c ORDER BY v DESC LIMIT 12", [since]).map((r) => ({ country: r.c ?? 'Unknown', people: num(r.v), requests: num(r.n) }));
-  const cities = db.all<{ c: string; k: string | null; v: number }>("SELECT city AS c, MAX(country) AS k, COUNT(DISTINCT COALESCE(visitor_id, ip)) AS v FROM request_log WHERE internal = 0 AND city IS NOT NULL AND at >= ? GROUP BY city ORDER BY v DESC LIMIT 12", [since]).map((r) => ({ city: r.c, country: r.k, people: num(r.v) }));
-  const uaRows = db.all<{ ua: string | null; v: number }>("SELECT ua, COUNT(DISTINCT COALESCE(visitor_id, ip)) AS v FROM request_log WHERE internal = 0 AND kind = 'page' AND at >= ? GROUP BY ua LIMIT 2000", [since]);
+    `SELECT route, COUNT(*) AS n, SUM(status >= 500) AS e5, SUM(status >= 400 AND status < 500) AS e4, AVG(ms) AS avg, MAX(ms) AS max FROM request_log WHERE ${where} GROUP BY route ORDER BY n DESC LIMIT 60`, range,
+  ).map((r) => ({ route: r.route as string, requests: num(r.n), serverErrors: num(r.e5), clientErrors: num(r.e4), avgMs: Math.round(num(r.avg) * 10) / 10, maxMs: oneDecimal(r.max), p95Ms: percentile(db, `${where} AND route = ?`, [...range, r.route as string], 0.95) }));
+  const statusClasses = db.all<{ c: number; n: number }>(`SELECT status / 100 AS c, COUNT(*) AS n FROM request_log WHERE ${where} GROUP BY c ORDER BY c`, range).map((r) => ({ class: `${num(r.c)}xx`, requests: num(r.n) }));
+  const topPages = db.all<{ path: string; n: number; v: number }>("SELECT path, COUNT(*) AS n, COUNT(DISTINCT visitor_id) AS v FROM request_log WHERE kind = 'page' AND at >= ? AND at < ? GROUP BY path ORDER BY n DESC LIMIT 15", range).map((r) => ({ path: r.path, views: num(r.n), visitors: num(r.v) }));
+  const referrers = db.all<{ r: string | null; v: number }>("SELECT COALESCE(referrer, 'Direct') AS r, COUNT(DISTINCT visitor_id) AS v FROM request_log WHERE kind = 'page' AND at >= ? AND at < ? GROUP BY r ORDER BY v DESC LIMIT 12", range).map((r) => ({ source: r.r ?? 'Direct', visitors: num(r.v) }));
+  const countries = db.all<{ c: string | null; v: number; n: number }>("SELECT COALESCE(country, 'Unknown') AS c, COUNT(DISTINCT COALESCE(visitor_id, ip)) AS v, COUNT(*) AS n FROM request_log WHERE internal = 0 AND at >= ? AND at < ? GROUP BY c ORDER BY v DESC LIMIT 12", range).map((r) => ({ country: r.c ?? 'Unknown', people: num(r.v), requests: num(r.n) }));
+  const cities = db.all<{ c: string; k: string | null; v: number }>("SELECT city AS c, MAX(country) AS k, COUNT(DISTINCT COALESCE(visitor_id, ip)) AS v FROM request_log WHERE internal = 0 AND city IS NOT NULL AND at >= ? AND at < ? GROUP BY city ORDER BY v DESC LIMIT 12", range).map((r) => ({ city: r.c, country: r.k, people: num(r.v) }));
+  const uaRows = db.all<{ ua: string | null; v: number }>("SELECT ua, COUNT(DISTINCT COALESCE(visitor_id, ip)) AS v FROM request_log WHERE internal = 0 AND kind = 'page' AND at >= ? AND at < ? GROUP BY ua LIMIT 2000", range);
   const tally = (pick: (d: ReturnType<typeof describeDevice>) => string) => {
     const map = new Map<string, number>();
     for (const r of uaRows) {
@@ -406,22 +460,28 @@ export function traffic(db: Database, principal: Principal, hoursInput: number) 
     }
     return [...map].map(([name, people]) => ({ name, people })).sort((a, b) => b.people - a.people);
   };
-  const hourOfDay = Array.from({ length: 24 }, (_, hour) => ({ hour, requests: 0 }));
-  for (const r of db.all<{ h: string; n: number }>(`SELECT strftime('%H', datetime(at, ${IST})) AS h, COUNT(*) AS n FROM request_log WHERE ${where} GROUP BY h`, [since])) hourOfDay[Number(r.h)]!.requests = num(r.n);
+  const hourOfDay = Array.from({ length: 24 }, (_, hour) => ({ hour, requests: 0, visitors: 0 }));
+  for (const r of db.all<{ h: string; n: number }>(`SELECT strftime('%H', datetime(at, ${IST})) AS h, COUNT(*) AS n FROM request_log WHERE ${where} GROUP BY h`, range)) hourOfDay[Number(r.h)]!.requests = num(r.n);
+  for (const r of db.all<{ h: string; n: number }>(`SELECT strftime('%H', datetime(at, ${IST})) AS h, COUNT(DISTINCT visitor_id) AS n FROM request_log WHERE kind = 'page' AND at >= ? AND at < ? GROUP BY h`, range)) hourOfDay[Number(r.h)]!.visitors = num(r.n);
   const slowest = db.all<Record<string, string | number | null>>(
-    'SELECT r.id, r.at, r.kind, r.method, r.route, r.path, r.status, r.ms, r.ip, r.city, r.country, r.ua, u.name, u.email FROM request_log r LEFT JOIN users u ON u.id = r.user_id WHERE r.kind = \'api\' AND r.internal = 0 AND r.at >= ? ORDER BY r.ms DESC LIMIT 10', [since],
+    'SELECT r.id, r.at, r.kind, r.method, r.route, r.path, r.status, r.ms, r.ip, r.city, r.country, r.ua, r.visitor_id, u.name, u.email FROM request_log r LEFT JOIN users u ON u.id = r.user_id WHERE r.kind = \'api\' AND r.internal = 0 AND r.at >= ? AND r.at < ? ORDER BY r.ms DESC LIMIT 10', range,
   ).map(requestRow);
-  const topIps = db.all<Record<string, string | number | null>>(`SELECT ip, COUNT(*) AS n, SUM(status >= 400) AS bad, MAX(city) AS city, MAX(country) AS country, COUNT(DISTINCT user_id) AS users FROM request_log WHERE ${where} AND ip IS NOT NULL GROUP BY ip ORDER BY n DESC LIMIT 10`, [since])
+  const topIps = db.all<Record<string, string | number | null>>(`SELECT ip, COUNT(*) AS n, SUM(status >= 400) AS bad, MAX(city) AS city, MAX(country) AS country, COUNT(DISTINCT user_id) AS users FROM request_log WHERE ${where} AND ip IS NOT NULL GROUP BY ip ORDER BY n DESC LIMIT 10`, range)
     .map((r) => ({ ip: r.ip as string, requests: num(r.n), failed: num(r.bad), users: num(r.users), location: place(r.city as string | null, r.country as string | null) }));
+  const visits = db.all<Record<string, string | number | null>>(
+    `SELECT r.id, r.at, r.visitor_id, r.path, r.referrer, r.ip, r.city, r.country, r.ua, u.id AS user_id, u.name FROM request_log r LEFT JOIN users u ON u.id = r.user_id
+     WHERE r.kind = 'page' AND r.at >= ? AND r.at < ? ORDER BY r.id DESC LIMIT 300`, range,
+  ).map((r) => ({ id: num(r.id), at: r.at as string, visitorId: r.visitor_id as string, userId: (r.user_id as string | null) ?? null, name: (r.name as string | null) ?? null, path: r.path as string, source: r.referrer as string | null, ip: r.ip as string | null, city: r.city as string | null, country: r.country as string | null, device: describeDevice(r.ua as string | null).label }));
+  const kept = db.one<{ n: number; first: string | null; last: string | null }>('SELECT COUNT(*) AS n, MIN(at) AS first, MAX(at) AS last FROM request_log')!;
   const n = num(totals.n);
   return {
-    hours, unit, since,
-    totals: { requests: n, serverErrors: num(totals.e5), clientErrors: num(totals.e4), errorRate: n ? Math.round((num(totals.e5) / n) * 1000) / 10 : 0, avgMs: Math.round(num(totals.avg) * 10) / 10, p95Ms: percentile(db, where, [since], 0.95), p99Ms: percentile(db, where, [since], 0.99), bytes: num(totals.bytes), users: num(totals.users), ips: num(totals.ips), pageViews: num(pages.views), visitors: num(pages.visitors) },
+    unit, since, until, visits, saved: { records: num(kept.n), first: kept.first, last: kept.last },
+    totals: { requests: n, serverErrors: num(totals.e5), clientErrors: num(totals.e4), errorRate: n ? Math.round((num(totals.e5) / n) * 1000) / 10 : 0, avgMs: Math.round(num(totals.avg) * 10) / 10, maxMs: oneDecimal(totals.max), p50Ms: percentile(db, where, range, 0.5), p95Ms: percentile(db, where, range, 0.95), p99Ms: percentile(db, where, range, 0.99), bytes: num(totals.bytes), users: num(totals.users), ips: num(totals.ips), pageViews: num(pages.views), visitors: num(pages.visitors) },
     series, routes, statusClasses, topPages, referrers, countries, cities, browsers: tally((d) => d.browser), systems: tally((d) => d.os), deviceKinds: tally((d) => d.kind), hourOfDay, slowest, topIps,
   };
 }
 
-export interface RequestFilter { userId: string; route: string; ip: string; status: string; kind: string; includeInternal: boolean; before: number | null }
+export interface RequestFilter { userId: string; visitorId: string; route: string; ip: string; status: string; kind: string; includeInternal: boolean; before: number | null }
 
 export function requests(db: Database, principal: Principal, f: RequestFilter) {
   requireAdmin(principal);
@@ -429,13 +489,14 @@ export function requests(db: Database, principal: Principal, f: RequestFilter) {
   const params: Array<string | number> = [f.before ?? Number.MAX_SAFE_INTEGER];
   if (!f.includeInternal) where.push('r.internal = 0');
   if (f.userId) { where.push('r.user_id = ?'); params.push(f.userId); }
+  if (f.visitorId) { where.push('r.visitor_id = ?'); params.push(f.visitorId); }
   if (f.route) { where.push('(r.route LIKE ? OR r.path LIKE ?)'); params.push(`%${f.route}%`, `%${f.route}%`); }
   if (f.ip) { where.push('r.ip = ?'); params.push(f.ip); }
   if (f.kind === 'api' || f.kind === 'page') { where.push('r.kind = ?'); params.push(f.kind); }
   if (f.status === 'errors') where.push('r.status >= 400');
   else if (f.status === 'server') where.push('r.status >= 500');
   const rows = db.all<Record<string, string | number | null>>(
-    `SELECT r.id, r.at, r.kind, r.method, r.route, r.path, r.status, r.ms, r.ip, r.city, r.country, r.ua, u.name, u.email FROM request_log r LEFT JOIN users u ON u.id = r.user_id WHERE ${where.join(' AND ')} ORDER BY r.id DESC LIMIT 101`, params,
+    `SELECT r.id, r.at, r.kind, r.method, r.route, r.path, r.status, r.ms, r.ip, r.city, r.country, r.ua, r.visitor_id, u.name, u.email FROM request_log r LEFT JOIN users u ON u.id = r.user_id WHERE ${where.join(' AND ')} ORDER BY r.id DESC LIMIT 101`, params,
   );
   return { items: rows.slice(0, 100).map(requestRow), nextBefore: rows.length > 100 ? num(rows[99]!.id) : null };
 }
@@ -683,12 +744,16 @@ const cell = (value: unknown) => {
   return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 };
 
-export function exportCsv(db: Database, p: Principal, kind: string, hoursInput: number, ip: string): { filename: string; body: string } {
+export function exportCsv(db: Database, p: Principal, kind: string, hoursInput: number, ip: string, period?: { from: string; to: string }): { filename: string; body: string } {
   requireAdmin(p);
   const since = iso(Date.now() - clamp(hoursInput, 1, 24 * 365) * 3_600_000);
   let rows: Array<Record<string, unknown>>;
   if (kind === 'users') rows = db.all('SELECT id, name, email, phone, home_city, created_at, email_verified_at, disabled_at, signup_ip, signup_country, signup_city, signup_ref, last_seen_at, last_ip, last_country, last_city FROM users WHERE deleted_at IS NULL ORDER BY created_at DESC');
-  else if (kind === 'requests') rows = db.all('SELECT at, kind, user_id, method, route, path, status, ms, bytes, ip, country, city, referrer, internal FROM request_log WHERE at >= ? ORDER BY id DESC LIMIT 100000', [since]);
+  else if (kind === 'requests') {
+    // Every column that is kept, for the period on screen: times both in IST and UTC, to the millisecond.
+    const { from, to } = period?.from ? periodOf(db, { hours: 1, ...period }) : { from: Date.parse(since), to: Date.now() + 1 };
+    rows = db.all(`SELECT strftime('%Y-%m-%d %H:%M:%f', at, ${IST}) AS time_ist, at, kind, visitor_id, user_id, method, route, path, status, ms, bytes, ip, country, region, city, referrer, ua, internal FROM request_log WHERE at >= ? AND at < ? ORDER BY id DESC LIMIT 100000`, [iso(from), iso(to)]);
+  }
   else if (kind === 'trips') rows = db.all('SELECT t.id, t.title, t.client_name, t.city_id, t.days, t.start_date, t.latest_version, t.created_at, u.email AS owner FROM trips t JOIN users u ON u.id = t.created_by ORDER BY t.created_at DESC');
   else if (kind === 'orders') rows = db.all('SELECT o.id, o.product, o.amount_paise, o.currency, o.gateway, o.status, o.payment_id, o.created_at, o.paid_at, u.email FROM billing_orders o JOIN users u ON u.id = o.created_by ORDER BY o.created_at DESC');
   else if (kind === 'audit') rows = db.all('SELECT a.id, a.created_at, a.action, a.target, a.meta_json, a.ip, u.email AS actor FROM audit_log a LEFT JOIN users u ON u.id = a.user_id WHERE a.created_at >= ? ORDER BY a.id DESC LIMIT 100000', [since]);

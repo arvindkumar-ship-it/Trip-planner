@@ -1,9 +1,10 @@
 import { useState } from 'react';
+import { navigate } from '../../../router';
 import { adminApi } from '../../../adminApi';
 import { Badge, Loading, LoadError, Stat, useLoad } from '../../../components/kit';
 import { Segmented } from '../../../components/ui';
 import { BarList, ColumnChart, Delta, Funnel } from './charts';
-import { Section, cityName, n, pct, rupees } from './common';
+import { Section, cityName, istDate, n, pct, rupees } from './common';
 
 export function Overview() {
   const [days, setDays] = useState(30);
@@ -16,8 +17,13 @@ export function Overview() {
   );
 }
 
+/** 2026-12-22 as 22 Dec */
+const dayLabel = (day: string) => new Date(`${day}T06:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+
 function Body({ d }: { d: Awaited<ReturnType<typeof adminApi.overview>> }) {
-  const points = (series: Array<{ day: string; value: number }>) => series.map((p) => ({ label: p.day.slice(5), value: p.value }));
+  const points = (series: Array<{ day: string; value: number }>) => series.map((p) => ({ label: dayLabel(p.day), full: istDate(`${p.day}T06:00:00Z`), value: p.value }));
+  /** A click on a day opens that day in Traffic, hour by hour. */
+  const open = (series: Array<{ day: string }>) => ({ onPick: (i: number) => navigate(`/app/admin/traffic?day=${series[i]!.day}`), pickHint: 'Click a day to see it hour by hour.' });
   return (
     <>
       <div className="stats-grid">
@@ -29,13 +35,13 @@ function Body({ d }: { d: Awaited<ReturnType<typeof adminApi.overview>> }) {
 
       <div className="ad-grid2">
         <Section title="Visitors per day" hint="People who opened any page (IST days).">
-          <ColumnChart label="Visitors per day" points={points(d.series.visitors)} />
+          <ColumnChart label="Visitors per day" points={points(d.series.visitors)} {...open(d.series.visitors)} />
         </Section>
         <Section title="Sign-ups per day">
-          <ColumnChart label="Sign-ups per day" points={points(d.series.signups)} />
+          <ColumnChart label="Sign-ups per day" points={points(d.series.signups)} {...open(d.series.signups)} />
         </Section>
         <Section title="Plans per day" hint="Completed plan runs.">
-          <ColumnChart label="Plans per day" points={points(d.series.plans)} />
+          <ColumnChart label="Plans per day" points={points(d.series.plans)} {...open(d.series.plans)} />
         </Section>
         <Section title="Revenue per day" hint="Razorpay, captured. Demo payments excluded.">
           <ColumnChart label="Revenue per day" points={points(d.series.revenuePaise)} format={rupees} />

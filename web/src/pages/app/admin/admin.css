@@ -4,6 +4,9 @@
   --ad-accent-2: #b08a3e;
   --ad-bad: #c0392b;
   --ad-good: #2f7d4f;
+  --ad-p50: #2a78d6;
+  --ad-p95: #b7791f;
+  --ad-p99: #9b2f1f;
   gap: var(--space-4);
 }
 .content:has(.admin-console) {
@@ -36,6 +39,7 @@
   border-bottom-color: var(--ad-accent);
 }
 .ad-section {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -244,42 +248,182 @@
 
 /* ---- Charts ------------------------------------------------------------------------------ */
 .ad-chart__tip {
-  font-size: 13px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin-bottom: 14px;
+  font-size: 13.5px;
   color: var(--text-secondary);
   min-height: 20px;
 }
+.ad-chart__tip strong {
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.ad-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ad-key i {
+  width: 14px;
+  height: 3px;
+}
+.ad-key strong {
+  min-width: 62px;
+}
+.ad-plot {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 8px;
+  padding-right: 14px;
+}
+.ad-plot__scale {
+  position: relative;
+  min-width: 38px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.ad-plot__scale span {
+  position: absolute;
+  right: 0;
+  transform: translateY(50%);
+  white-space: nowrap;
+}
+.ad-plot__area {
+  position: relative;
+}
+.ad-plot__line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px solid var(--border-subtle);
+  pointer-events: none;
+}
+.ad-plot__times {
+  grid-column: 2;
+  position: relative;
+  height: 20px;
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.ad-plot__times span {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
 .ad-chart__bars {
+  position: absolute;
+  inset: 0;
   display: flex;
   align-items: flex-end;
   gap: 2px;
+}
+.ad-chart__bars--tight {
+  gap: 0;
 }
 .ad-chart__col {
   flex: 1;
   height: 100%;
   display: flex;
   align-items: flex-end;
+  justify-content: center;
   min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
 }
-.ad-chart__col:hover {
-  background: var(--accent-soft, rgba(155, 47, 31, 0.06));
+button.ad-chart__col,
+.ad-chart__col--pick {
+  cursor: pointer;
+}
+.ad-chart__col:hover,
+button.ad-chart__col:focus-visible {
+  background: rgba(23, 34, 59, 0.07);
 }
 .ad-chart__bar {
   width: 100%;
-  border-radius: 2px 2px 0 0;
+  max-width: 44px;
+  border-radius: 3px 3px 0 0;
   position: relative;
   display: flex;
   align-items: flex-end;
-  overflow: hidden;
+}
+.ad-chart__num {
+  position: absolute;
+  bottom: calc(100% + 1px);
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-primary);
+  white-space: nowrap;
+  pointer-events: none;
 }
 .ad-chart__err {
   width: 100%;
 }
-.ad-chart__axis {
+.ad-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.ad-dotmark {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--surface);
+}
+.ad-period {
   display: flex;
-  justify-content: space-between;
-  font-size: 11.5px;
-  color: var(--text-muted);
-  margin-top: 4px;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.ad-period .input {
+  width: auto;
+}
+.ad-saved {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+.ad-saved strong {
+  color: var(--text-primary);
+}
+.ad-scroll {
+  max-height: 460px;
+  overflow: auto;
+}
+.ad-scroll thead th {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+}
+.ad-textbutton {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+@media (max-width: 700px) {
+  .ad-plot__minor,
+  .ad-chart__num {
+    display: none;
+  }
 }
 .ad-barlist {
   list-style: none;

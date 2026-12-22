@@ -20,7 +20,7 @@ export function Revenue() {
             <Stat label="Active paid workspaces" value={n(state.data.subscribers.length)} />
             {state.data.totals.demoPaise ? <Stat label="Demo payments" value={rupees(state.data.totals.demoPaise)} hint="Not real money" /> : null}
           </div>
-          <Section title="Revenue per day"><ColumnChart label="Revenue per day" points={state.data.series.map((s) => ({ label: s.day.slice(5), value: s.paise }))} format={rupees} /></Section>
+          <Section title="Revenue per day"><ColumnChart label="Revenue per day" points={state.data.series.map((s) => ({ label: istStamp(`${s.day}T06:00:00Z`).split(',')[0]!, full: istDate(`${s.day}T06:00:00Z`), value: s.paise }))} format={rupees} /></Section>
           <div className="ad-grid2">
             <Section title="By product"><BarList items={state.data.byProduct.map((p) => ({ label: p.product, value: p.paise, hint: `${p.orders} orders` }))} format={rupees} /></Section>
             <Section title="Active subscriptions" hint="Prepaid passes that have not expired.">

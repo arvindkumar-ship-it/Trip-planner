@@ -15,16 +15,23 @@ export interface RequestRow {
   city: string | null;
   country: string | null;
   device: string;
+  visitorId?: string | null;
   user: { name: string; email: string } | null;
+}
+
+/** One step of time in a traffic chart. Times are UTC instants; steps start on IST minutes, hours and days. */
+export interface TrafficPoint {
+  at: string; until: string; visitors: number; newVisitors: number; pageViews: number; requests: number; errors: number; clientErrors: number;
+  avgMs: number | null; p50Ms: number | null; p95Ms: number | null; p99Ms: number | null; maxMs: number | null; signups: number; plans: number;
 }
 
 export interface LiveData {
   generatedAt: string;
-  online: { people: number; signedIn: number; anonymous: number; list: Array<{ userId: string; name: string; email: string; lastAt: string; lastRoute: string; ip: string | null; city: string | null; country: string | null; device: string; hits: number }> };
+  online: { people: number; signedIn: number; anonymous: number; list: Array<{ visitorId: string; userId: string | null; name: string | null; email: string | null; path: string | null; openedAt: string | null; firstAt: string | null; lastAt: string; pagesToday: number; source: string; ip: string | null; city: string | null; country: string | null; device: string }> };
   rpm: number;
   recent: RequestRow[];
-  series: Array<{ at: string; requests: number; errors: number }>;
-  lastHour: { requests: number; serverErrors: number; errorRate: number; avgMs: number; p95Ms: number | null };
+  series: TrafficPoint[];
+  lastHour: { requests: number; serverErrors: number; errorRate: number; avgMs: number; maxMs: number; p50Ms: number | null; p95Ms: number | null; p99Ms: number | null };
   planner: { workers: number; idle: number; busy: number; queued: number; maxQueue: number; running: Array<{ id: string; depth: string; startedAt: string; who: string; email: string | null; trip: string | null; city: string | null }> };
   today: { since: string; visitors: number; pageViews: number; requests: number; signups: number; logins: number; plans: number; trips: number; revenuePaise: number; errors: number };
 }
@@ -100,12 +107,16 @@ export interface TripsData {
 }
 
 export interface TrafficData {
-  hours: number;
-  unit: 'minute' | 'hour' | 'day';
+  unit: 'second' | 'minute' | 'hour' | 'day' | 'month';
   since: string;
-  totals: { requests: number; serverErrors: number; clientErrors: number; errorRate: number; avgMs: number; p95Ms: number | null; p99Ms: number | null; bytes: number; users: number; ips: number; pageViews: number; visitors: number };
-  series: Array<{ at: string; requests: number; errors: number; avgMs: number; pageViews: number }>;
-  routes: Array<{ route: string; requests: number; serverErrors: number; clientErrors: number; avgMs: number; maxMs: number }>;
+  until: string;
+  /** Everything ever recorded, whatever the period. */
+  saved: { records: number; first: string | null; last: string | null };
+  /** Page views in the period, newest first, at most 300. */
+  visits: Array<{ id: number; at: string; visitorId: string; userId: string | null; name: string | null; path: string; source: string | null; ip: string | null; city: string | null; country: string | null; device: string }>;
+  totals: { requests: number; serverErrors: number; clientErrors: number; errorRate: number; avgMs: number; maxMs: number; p50Ms: number | null; p95Ms: number | null; p99Ms: number | null; bytes: number; users: number; ips: number; pageViews: number; visitors: number };
+  series: TrafficPoint[];
+  routes: Array<{ route: string; requests: number; serverErrors: number; clientErrors: number; avgMs: number; p95Ms: number | null; maxMs: number }>;
   statusClasses: Array<{ class: string; requests: number }>;
   topPages: Array<{ path: string; views: number; visitors: number }>;
   referrers: Array<{ source: string; visitors: number }>;
@@ -114,7 +125,7 @@ export interface TrafficData {
   browsers: Array<{ name: string; people: number }>;
   systems: Array<{ name: string; people: number }>;
   deviceKinds: Array<{ name: string; people: number }>;
-  hourOfDay: Array<{ hour: number; requests: number }>;
+  hourOfDay: Array<{ hour: number; requests: number; visitors: number }>;
   slowest: RequestRow[];
   topIps: Array<{ ip: string; requests: number; failed: number; users: number; location: string | null }>;
 }
@@ -148,7 +159,10 @@ export interface WorkspaceRowData {
   id: string; name: string; kind: string; state: string; createdAt: string; ownerEmail: string; plan: string; periodEnd: string | null; deepCredits: number; trips: number; members: number; plans: number;
 }
 
-export interface RequestFilters { userId?: string; route?: string; ip?: string; status?: string; kind?: string; internal?: boolean; before?: number | null }
+/** The last `hours`, or an exact period. from 'all' means since the first record. */
+export type Period = { hours: number } | { from: string; to?: string };
+
+export interface RequestFilters { userId?: string; visitorId?: string; route?: string; ip?: string; status?: string; kind?: string; internal?: boolean; before?: number | null }
 
 const qs = (params: Record<string, string | number | boolean | null | undefined>) => {
   const search = new URLSearchParams();
@@ -164,7 +178,7 @@ const del = <T>(path: string) => request<T>('DELETE', path);
 export const adminApi = {
   live: () => get<LiveData>('/api/admin/live'),
   overview: (days: number) => get<OverviewData>(`/api/admin/overview${qs({ days })}`),
-  traffic: (hours: number) => get<TrafficData>(`/api/admin/traffic${qs({ hours })}`),
+  traffic: (period: Period) => get<TrafficData>(`/api/admin/traffic${qs({ ...period })}`),
   requests: (f: RequestFilters) => get<{ items: RequestRow[]; nextBefore: number | null }>(`/api/admin/requests${qs({ ...f })}`),
   users: (f: { q: string; sort: string; filter: string; page: number }) => get<{ total: number; pageSize: number; items: UserRowData[] }>(`/api/admin/users${qs(f)}`),
   user: (id: string) => get<UserDetailData>(`/api/admin/users/${encodeURIComponent(id)}`),
@@ -189,5 +203,6 @@ export const adminApi = {
   grantCredits: (id: string, credits: number) => post(`/api/admin/workspaces/${id}/credits`, { credits }),
   setPlan: (id: string, planId: string, days: number) => post(`/api/admin/workspaces/${id}/plan`, { planId, days }),
   outbox: () => get<Array<{ id: string; to: string; subject: string; body: string; at: string }>>('/api/admin/outbox'),
+  exportRequests: (from: string, to: string) => `/api/admin/export${qs({ kind: 'requests', from, to })}`,
   exportUrl: (kind: 'users' | 'requests' | 'trips' | 'orders' | 'audit', hours = 24 * 30) => `/api/admin/export${qs({ kind, hours })}`,
 };
