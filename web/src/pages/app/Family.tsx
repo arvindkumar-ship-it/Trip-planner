@@ -43,9 +43,11 @@ export function Family() {
       ) : list.state.status === 'failed' ? (
         <LoadError error={list.state.error} onRetry={() => void list.reload()} />
       ) : list.state.data.length === 0 ? (
-        <EmptyState title="Nobody saved yet" action={canEdit ? <Button variant="primary" onClick={() => setEditing('new')}>Add Dadi, Papa, everyone</Button> : undefined}>
-          Or plan a trip first and press “Save travellers to family” on it.
-        </EmptyState>
+        <div className="family-empty">
+          <EmptyState title="Nobody saved yet" action={canEdit ? <Button variant="primary" onClick={() => setEditing('new')}>Add Dadi, Papa, everyone</Button> : undefined}>
+            Or plan a trip first and press “Save travellers to family” on it.
+          </EmptyState>
+        </div>
       ) : (
         <div className="people-grid">
           {list.state.data.map((saved, index) => {
